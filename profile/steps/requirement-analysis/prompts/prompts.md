@@ -3,7 +3,7 @@ id: requirement-analysis/prompts
 was: []
 title: Read what the company's system prompts require
 needs: []
-tools: [query_run, prompt_read, record_put, step_close]
+tools: [status, query_run, prompt_read, record_put, step_close]
 inputs: [prompts]
 outputs: [stated]
 optional: true

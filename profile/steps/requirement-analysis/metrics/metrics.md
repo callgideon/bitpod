@@ -3,7 +3,7 @@ id: requirement-analysis/metrics
 was: []
 title: Propose the few numbers a product person would recognise
 needs: [requirement-analysis/interview]
-tools: [query_run, query_save, record_put, step_close]
+tools: [status, query_run, query_save, record_put, step_close]
 inputs: [stated, query]
 outputs: [metric]
 optional: false
