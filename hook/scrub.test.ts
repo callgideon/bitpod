@@ -16,6 +16,7 @@ const SECRETS: Record<string, string> = {
   gitlab: "glpat-abcdefghij0123456789",
   slack: "xoxb-1234567890-abcdefghij",
   bitloops: "bl_prod_k7_s3cr3tv4lu3",
+  capture_token: "blc_live_fedcba9876543210_Cap-_t0kwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
   bitloops_base64url: "bl_live_0123456789abcdef_Ab-_c-d_zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
   aws_id: "AKIAABCDEFGHIJKLMNOP",
   jwt: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.abcdefghijklmnop",
@@ -171,4 +172,12 @@ test("scrub 8: a quoted value of any length goes whole; an escaped quote inside 
 test("a bitloops key whose base64url secret holds - and _ goes whole, not up to its first - or _", () => {
   const out = scrub("key bl_live_0123456789abcdef_Ab-_c-d_zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz end");
   assert.equal(out, "key [bitloops key] end");
+});
+
+test("a bitloops key glued after a letter or _ goes too (loops-kb on scrub 9)", () => {
+  for (const pre of ["token_", "x", "KEY="]) assert.ok(!scrub(`${pre}bl_live_0123456789abcdef_Ab-_c-d_zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz end`).includes("Ab-_c-d_"), pre);
+});
+
+test("a capture token (blc_, data-sync draft 37) goes whole, - and _ included, glued or not", () => {
+  for (const pre of ["", "x", "token_", "Authorization: Bearer "]) assert.ok(!scrub(`${pre}blc_live_fedcba9876543210_Cap-_t0kwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww end`).includes("Cap-_t0k"), pre);
 });

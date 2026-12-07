@@ -176,7 +176,7 @@ test("every upload carries the hook and scrub versions; a renewed key is used at
   await appendFile(s.tp, line({ t: "two" }));
   await run(s.input, { ...s.c, fetch: f });
   const ps = [...s.g.pieces.values()] as (Piece & { version?: string; scrub?: string })[];
-  assert.ok(ps.every((p) => p.version && p.scrub === "9"));
+  assert.ok(ps.every((p) => p.version && p.scrub === "10"));
   assert.equal(auth.at(-1), "Bearer bl_test_2123456789abcdef_Nn2-_yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy");
   await writeFile(s.tp, "");
   assert.match((await run(s.input, s.c)).note ?? "", /shorter/);
