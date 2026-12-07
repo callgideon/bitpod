@@ -3,7 +3,7 @@ id: requirement-analysis/interview
 was: []
 title: Find out what matters to them, by proposing and letting them correct
 needs: [requirement-analysis/opening-brief]
-tools: [query_run, prompt_read, draw, record_put, context_add, org_invite, step_close]
+tools: [status, query_run, prompt_read, draw, record_put, context_add, org_invite, step_close]
 inputs: [observation, stated]
 outputs: [stated]
 optional: false
@@ -32,7 +32,8 @@ For each one you have no answer to yet:
 - Ask only if the answer would change what gets measured. If it would not, say what you will assume and go on.
 - For question 4, show two real replies from their data and ask which is better and why, before you say what you think.
 - For question 6, ask for their own tests or checks of replies, and add each file with `context_add`.
-- Question 7 cannot come from data: ask it plainly, and invite the people named with `org_invite`.
+- Question 7 cannot come from data: ask it plainly. Invite the people named with `org_invite` where `status` offers it; otherwise tell the person running this who was named.
+With no data yet, ask the seven plainly, one at a time.
 One question at a time. "Not known yet" is an answer.
 
 ## Do
