@@ -143,7 +143,11 @@ test("the line: prompt_id and tools_id made at capture, missing fields flagged, 
   const b = requestLine({ request_body: { system: "be brief", tools: [{ function: { parameters: { a: 2, b: 1 }, name: "f" }, type: "function" }] } });
   assert.equal(a.prompt_id, b.prompt_id);
   assert.equal(a.tools_id, b.tools_id);
-  assert.deepEqual(a.flags, ["missing:conversation_id", "missing:end_user_id", "missing:requested_at", "missing:replied_at", "missing:http_status"]);
+  assert.deepEqual(a.flags, ["missing:event_id", "missing:conversation_id", "missing:end_user_id", "missing:requested_at", "missing:reply_or_error"]);
+  const blocks = requestLine({ request_body: { system: [{ type: "text", text: "be brief", cache_control: { type: "ephemeral" } }] } });
+  assert.equal(blocks.prompt_id, a.prompt_id, "a system prompt given as blocks hashes its text");
+  const full = requestLine({ event_id: "e", conversation_id: "c", end_user_id: "u", model: "m", requested_at: "t", request_body: {}, error: "timeout" });
+  assert.equal(full.flags, undefined);
   const s = new Sender(await opts());
   s.capture({ model: "m" });
   s.capture({ model: "m" });
@@ -151,4 +155,31 @@ test("the line: prompt_id and tools_id made at capture, missing fields flagged, 
   const [f] = await readdir(join(s.o.dir, "cut"));
   const got = readFileSync(join(s.o.dir, "cut", f!), "utf8").trim().split("\n").map((l) => JSON.parse(l).event_id);
   assert.equal(new Set(got).size, 2);
+});
+
+test("rawKey matches the shared vectors (bitloops ingress runs the same file against its rawKey)", async () => {
+  const { rawKey } = await import("./raw-key.ts");
+  const vectors = JSON.parse(readFileSync(new URL("./raw-key.vectors.json", import.meta.url), "utf8")) as { batch: any; key: string | null }[];
+  for (const v of vectors) {
+    const b = { ...v.batch, cutAt: new Date(v.batch.cutAt) };
+    if (v.key === null) assert.throws(() => rawKey(b), JSON.stringify(v.batch));
+    else assert.equal(rawKey(b), v.key);
+  }
+});
+
+test("a cut left as .part by a kill is recovered and shipped; an unreadable counts file is counted and said", async (t) => {
+  const g = await ingest();
+  t.after(g.stop);
+  const o = await opts();
+  const s = new Sender(o);
+  s.capture(req(1));
+  s.cut(true);
+  const { readdirSync, renameSync, writeFileSync } = await import("node:fs");
+  const [f] = readdirSync(join(o.dir, "cut"));
+  renameSync(join(o.dir, "cut", f!), join(o.dir, "cut", `${f}.part`));
+  writeFileSync(join(o.dir, "counts-gw1.json"), "{half");
+  const s2 = new Sender(o);
+  assert.equal(s2.counts.countsLost, 1);
+  await ship(s2, { ingestUrl: g.url, token: "tok" });
+  assert.deepEqual(g.ids(), ["r1"]);
 });

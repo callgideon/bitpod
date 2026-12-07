@@ -27,9 +27,10 @@ const enc = (key: string) => key.replaceAll("/", "!");
 const dec = (name: string) => name.replaceAll("!", "/");
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
-// Fields every `request` line should carry (T section 2). A missing one is
-// written with `flags` naming it, never refused (owner, B40).
-export const REQUIRED = ["conversation_id", "end_user_id", "model", "requested_at", "replied_at", "http_status"] as const;
+// Fields every `request` line should carry (T section 2), and one of `reply`
+// or `error`. A missing one is written with `flags` naming it, never refused
+// (owner, B40).
+export const REQUIRED = ["event_id", "conversation_id", "end_user_id", "model", "requested_at", "request_body"] as const;
 
 // Canonical JSON: object keys in a fixed order, so equal tool lists hash equal.
 function canon(v: unknown): string {
@@ -39,24 +40,31 @@ function canon(v: unknown): string {
   return JSON.stringify(v) ?? "null";
 }
 
-// The system prompt as sent: `system` (Anthropic shape) or the first system or
-// developer message (OpenAI shape).
-function systemPrompt(req: Record<string, unknown> | undefined): unknown {
+// The system prompt's text as sent: `system` (Anthropic shape) or the first
+// system or developer message (OpenAI shape). Given as blocks, it is the text
+// of its text blocks joined with "\n", so the same words hash the same however
+// they are wrapped (T section 2: the hash is over the text).
+function systemPrompt(req: Record<string, unknown> | undefined): string | undefined {
   if (!req) return undefined;
-  if (req.system !== undefined) return req.system;
   const m = (req.messages as { role?: string; content?: unknown }[] | undefined)?.find((x) => x.role === "system" || x.role === "developer");
-  return m?.content;
+  const v = req.system !== undefined ? req.system : m?.content;
+  if (typeof v === "string") return v;
+  if (Array.isArray(v)) return v.map((b) => (typeof b === "string" ? b : typeof b?.text === "string" ? b.text : "")).join("\n");
+  return undefined;
 }
 
-// Fill what capture makes: prompt_id, tools_id (T section 2) and flags. The
-// gateway gives everything else; event_id is filled by the sender at append.
+// The one builder of a `request` line's capture fields: prompt_id, tools_id
+// (T section 2) and flags. The gateway or hook gives everything else; the
+// sender fills event_id before calling this.
 export function requestLine(line: Record<string, unknown>): Record<string, unknown> {
   const out = { ...line };
-  const req = line.request_body as Record<string, unknown> | undefined; // the pack's name for the request as sent
+  const req = line.request_body as Record<string, unknown> | undefined; // the request as sent (the pack's name)
   const sys = systemPrompt(req);
-  if (out.prompt_id === undefined && sys !== undefined) out.prompt_id = sha(typeof sys === "string" ? sys : canon(sys));
+  if (out.prompt_id === undefined && sys !== undefined) out.prompt_id = sha(sys);
   if (out.tools_id === undefined && req?.tools !== undefined) out.tools_id = sha(canon(req.tools));
-  const missing = REQUIRED.filter((k) => out[k] === undefined || out[k] === null || out[k] === "").map((k) => `missing:${k}`);
+  const absent = (k: string) => out[k] === undefined || out[k] === null || out[k] === "";
+  const missing = REQUIRED.filter(absent).map((k) => `missing:${k}`);
+  if (absent("reply") && absent("error")) missing.push("missing:reply_or_error");
   if (missing.length) out.flags = [...new Set([...((out.flags as string[] | undefined) ?? []), ...missing])];
   return out;
 }
@@ -72,7 +80,8 @@ export type SenderOptions = {
 };
 
 // Since the spool began, kept in <spool>/counts.json so a restart keeps them.
-export type Counts = { seen: number; taken: number; notTaken: number; failed: number; shipErrors: number };
+// countsLost: times the counts file could not be read and the counts restarted at 0.
+export type Counts = { seen: number; taken: number; notTaken: number; failed: number; shipErrors: number; countsLost: number };
 
 function spoolSize(dir: string): number {
   let n = 0;
@@ -83,7 +92,7 @@ function spoolSize(dir: string): number {
 
 export class Sender {
   readonly o: SenderOptions;
-  counts: Counts = { seen: 0, taken: 0, notTaken: 0, failed: 0, shipErrors: 0 };
+  counts: Counts = { seen: 0, taken: 0, notTaken: 0, failed: 0, shipErrors: 0, countsLost: 0 };
   stuck = 0; // cut files whose last send got an answer other than 200 or 201
   private fd = -1;
   private openBytes = 0;
@@ -96,7 +105,13 @@ export class Sender {
   constructor(o: SenderOptions) {
     this.o = o;
     mkdirSync(join(o.dir, "cut"), { recursive: true });
-    try { this.counts = { ...this.counts, ...JSON.parse(readFileSync(this.countsPath, "utf8")) }; } catch {}
+    try { this.counts = { ...this.counts, ...JSON.parse(readFileSync(this.countsPath, "utf8")) }; }
+    catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
+        this.counts.countsLost = 1;
+        console.error(`bitpod sender: the counts file could not be read (${(e as Error).message}); counts restart at 0`);
+      }
+    }
     for (const f of readdirSync(join(o.dir, "cut"))) // a cut whose fsync a kill interrupted: the bytes are there
       if (f.endsWith(".jsonl.part")) renameSync(join(o.dir, "cut", f), join(o.dir, "cut", f.slice(0, -".part".length)));
     this.used = spoolSize(o.dir);
@@ -107,7 +122,10 @@ export class Sender {
 
   // ponytail: counts are saved at each cut and shipper pass, not per line; a kill loses only the counts since then.
   saveCounts(): void {
-    try { writeFileSync(this.countsPath, JSON.stringify(this.counts)); } catch {}
+    try { // to a temp name, then renamed: a kill never leaves half a counts file
+      writeFileSync(`${this.countsPath}.tmp`, JSON.stringify(this.counts));
+      renameSync(`${this.countsPath}.tmp`, this.countsPath);
+    } catch { this.counts.failed++; }
   }
 
   // Called after the reply has gone back. Never throws, never waits on the network.
@@ -115,10 +133,9 @@ export class Sender {
     this.counts.seen++;
     try {
       if (this.openedAt && (this.openBytes >= this.o.batchBytes || this.now().getTime() - this.openedAt >= this.o.batchSeconds * 1000)) this.cut();
-      const filled = requestLine(line);
-      const event_id = filled.event_id ?? filled.gateway_request_id ??
-        sha(`${this.o.writer}\n${process.pid}\n${this.now().toISOString()}\n${++this.seq}\n${JSON.stringify(filled)}`);
-      const buf = Buffer.from(JSON.stringify({ ...filled, event_id }) + "\n");
+      const event_id = line.event_id ?? line.gateway_request_id ??
+        sha(`${this.o.writer}\n${process.pid}\n${this.now().toISOString()}\n${++this.seq}\n${JSON.stringify(line)}`);
+      const buf = Buffer.from(JSON.stringify(requestLine({ ...line, event_id })) + "\n");
       if (this.used + buf.length > this.o.spoolBytes) { this.counts.notTaken++; return; }
       if (this.fd < 0) { this.fd = openSync(this.openPath, "a"); this.openedAt = this.now().getTime(); }
       writeSync(this.fd, buf); // to the OS at once: a killed process keeps the line

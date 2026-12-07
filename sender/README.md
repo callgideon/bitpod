@@ -15,3 +15,7 @@ The head of `sender.ts` states the four-step contract, so a gateway in any langu
 The heartbeat reports, per writer: spool bytes, lines seen, not taken, failed, and batches stuck (refused by ingest, kept and retried).
 
 Test: `npm run check` at the top (Node 22.18 or later).
+
+`requestLine()` is the one builder of a `request` line's capture fields; any other sender of `request` lines (the hook of bitpod PR 3 included) should call it rather than make its own `prompt_id`. It flags each missing field of T section 2 (`event_id`, `conversation_id`, `end_user_id`, `model`, `requested_at`, `request_body`, and one of `reply` or `error`). `prompt_id` is the hash of the system prompt's text; a prompt given as blocks is the text of its text blocks joined with a newline.
+
+`raw-key.vectors.json` holds keys `rawKey` must make (or refuse); bitloops' ingress runs the same file against its own `rawKey`, so the two cannot drift.
