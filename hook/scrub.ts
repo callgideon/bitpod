@@ -16,7 +16,7 @@
 // alone, a password in prose, -p<value>, a .pgpass line) cannot be found by a
 // pattern list.
 // ponytail: a fixed pattern list; extend it (and SCRUB_VERSION) as new secret shapes are seen.
-export const SCRUB_VERSION = "8";
+export const SCRUB_VERSION = "9";
 
 // The name's prefix is bounded and, where a name may start anywhere, begins only where a name can (AT),
 // so a long run of name characters is never rescanned from each position (the scrub stays linear).
@@ -30,7 +30,8 @@ const AT = String.raw`(?<![A-Za-z0-9_.-])`; // a quote, escaped any number of le
 const PATTERNS: [RegExp, string][] = [
   // private keys, PEM or PGP, also when cut off before the END line
   [/-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)/g, "[private key]"],
-  [/\bbl_[A-Za-z0-9]+_[A-Za-z0-9]+_[A-Za-z0-9]+\b/g, "[bitloops key]"],
+  // a bitloops key, bl_<env>_<id>_<secret>: the secret is base64url, so it may hold - and _ and goes whole
+  [/\bbl_[A-Za-z0-9]+_[A-Za-z0-9]+_[A-Za-z0-9_-]+/g, "[bitloops key]"],
   [/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, "[aws key id]"],
   [/\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}\b/g, "[api key]"],
   [/\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/g, "[api key]"],

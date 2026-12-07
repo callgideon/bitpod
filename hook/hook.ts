@@ -141,7 +141,8 @@ export async function run(input: HookInput, c: Config): Promise<RunResult> {
 async function renew(c: Config, old: string): Promise<string | undefined> {
   const res = await (c.fetch ?? fetch)(`${c.ingestUrl}/key/renew`, { method: "POST", headers: { authorization: `Bearer ${old}` }, signal: AbortSignal.timeout(SEND_TIMEOUT_MS) }).catch(() => null);
   const k = res?.ok ? ((await res.json().catch(() => ({}))) as { key?: string }).key : undefined;
-  if (!k || !/^bl_[A-Za-z0-9]+_[A-Za-z0-9]+_[A-Za-z0-9]+$/.test(k)) return; // try again next turn
+  // sign-in's form (bitloops access PERSON_KEY): the secret is base64url and may hold - and _
+  if (!k || !/^bl_(?:live|test)_[A-Za-z0-9]{16}_[A-Za-z0-9_-]{43}$/.test(k)) return; // try again next turn
   writeFileSync(join(c.dir, "key.tmp"), k + "\n", { mode: 0o600 });
   renameSync(join(c.dir, "key.tmp"), join(c.dir, "key"));
   return k;
