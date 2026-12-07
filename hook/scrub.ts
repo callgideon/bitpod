@@ -14,10 +14,12 @@
 // alone, a password in prose, -p<value>, a .pgpass line) cannot be found by a
 // pattern list.
 // ponytail: a fixed pattern list; extend it (and SCRUB_VERSION) as new secret shapes are seen.
-export const SCRUB_VERSION = "4";
+export const SCRUB_VERSION = "5";
 
 const NAME = String.raw`[A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|auth|authorization)s?`;
 const SECRET_NAME = new RegExp(`^${NAME}$`, "i");
+// A count, not a secret: a number under a name ending in "tokens" (max_tokens=4096, "input_tokens": 532).
+const isCount = (name: string, value: string) => /tokens$/i.test(name) && /^\d+$/.test(value);
 const Q = String.raw`\\*["']`; // a quote, escaped any number of levels
 
 const PATTERNS: [RegExp, string][] = [
@@ -37,21 +39,24 @@ const PATTERNS: [RegExp, string][] = [
   [/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/-]{12,}=*/gi, "$1 [token]"],
   // a password in a connection string, with or without a user (redis://:pw@host)
   [/\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@"']*:)[^\s@"'/]+@/gi, "$1[password]@"],
-  // --password value, --api-key value
-  [new RegExp(`(--${NAME})\\s+(?!-)[^\\s"'\\\\]+`, "gi"), "$1 [secret]"],
-  // NAME=value, NAME: "value with spaces", {\"password\": \"...\"}, export TOKEN=\"...\"
-  [new RegExp(`\\b(${NAME})((?:${Q})?\\s*[:=]\\s*)(?:(\\\\*)(["'])[^\\n]*?\\3\\4|(?!\\[)[^\\s"'\\\\,;}]{4,})`, "gi"), "$1$2[secret]"],
 ];
+// --password value, --api-key 'quoted value'; never a count
+const FLAG = new RegExp(`(--${NAME})(\\s+)(?!-)("[^"\\n]*"|'[^'\\n]*'|[^\\s"'\\\\]+)`, "gi");
+// NAME=value, NAME: "value with spaces", {\"password\": \"...\"}, export TOKEN=\"...\", PASSWORD=ab,cd; never a count
+const ASSIGNED = new RegExp(`\\b(${NAME})((?:${Q})?\\s*[:=]\\s*)((\\\\*)(["'])[^\\n]*?\\4\\5|(?!\\[)[^\\s"'\\\\}]+)`, "gi");
 
 export function scrub(text: string): string {
-  return PATTERNS.reduce((t, [re, to]) => t.replace(re, to), text);
+  const t = PATTERNS.reduce((acc, [re, to]) => acc.replace(re, to), text);
+  return t
+    .replace(FLAG, (all, name: string, sep: string, value: string) => (isCount(name, value) ? all : `${name}${sep}[secret]`))
+    .replace(ASSIGNED, (all, name: string, sep: string, value: string) => (isCount(name, value) ? all : `${name}${sep}[secret]`));
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 function walk(v: unknown, under?: string): unknown {
   if (typeof v === "string") {
-    if (under && SECRET_NAME.test(under) && v.length >= 4) return "[secret]";
+    if (under && SECRET_NAME.test(under) && v.length >= 4 && !isCount(under, v)) return "[secret]";
     const t = v.trim();
     if (t.startsWith("{") || t.startsWith("[")) {
       try {
@@ -62,12 +67,13 @@ function walk(v: unknown, under?: string): unknown {
     }
     return scrub(v);
   }
+  if (typeof v === "number" && under && SECRET_NAME.test(under) && !isCount(under, String(v))) return "[secret]"; // a PIN or numeric password
   if (Array.isArray(v)) return v.map((x) => walk(x, under));
   if (v && typeof v === "object") {
     const o = v as Record<string, unknown>;
-    const named = [o.name, o.key, o.Name, o.Key].some((n) => typeof n === "string" && SECRET_NAME.test(n));
+    const named = [o.name, o.key, o.Name, o.Key].some((n) => typeof n === "string" && SECRET_NAME.test(n)); // an env list: {name, value}
     const inSecret = under !== undefined && SECRET_NAME.test(under); // everything under a secret's name is secret
-    return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, named && /^value$/i.test(k) && typeof x === "string" ? "[secret]" : walk(x, inSecret ? under : k)]));
+    return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, named && /^(?:value|val)$/i.test(k) && (typeof x === "string" || typeof x === "number") ? "[secret]" : walk(x, inSecret ? under : k)]));
   }
   return v;
 }

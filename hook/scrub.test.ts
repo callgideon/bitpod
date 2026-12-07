@@ -102,3 +102,17 @@ test("review of scrub 3: one line that is not JSON leaves the JSON lines' decode
   assert.ok(!out.includes("hunter2") && !out.includes("MIIEbody"), out);
   assert.ok(out.startsWith("a note, not json\n") && out.includes('{"n":1.0}\n'), out);
 });
+
+test("review of scrub 4: a quoted CLI value, {key, val}, a number beside a secret's name, a comma early in the value", () => {
+  assert.ok(!scrub("mysql --password 'pw one two' -h db").includes("pw one"));
+  const pair = scrubLine(line({ key: "DB_PASSWORD", val: "envpw12345" }));
+  assert.ok(!pair.includes("envpw12345"), pair);
+  const num = scrubLine(line({ pin: 1, password: 123456 }));
+  assert.ok(!num.includes("123456"), num);
+  assert.ok(!scrub("PASSWORD=ab,cdefgh next").includes("ab,cdefgh"));
+});
+
+test("counts are not secrets: max_tokens=4096 and tokens: 1234 pass unchanged", () => {
+  for (const t of ["max_tokens=4096", "tokens: 1234", "--max-tokens 512"]) assert.equal(scrub(t), t);
+  assert.equal(scrubLine(line({ usage: { input_tokens: 532 }, max_tokens: 4096 })), line({ usage: { input_tokens: 532 }, max_tokens: 4096 }));
+});

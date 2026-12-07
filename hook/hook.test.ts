@@ -174,8 +174,22 @@ test("every upload carries the hook and scrub versions; a renewed key is used at
   await appendFile(s.tp, line({ t: "two" }));
   await run(s.input, { ...s.c, fetch: f });
   const ps = [...s.g.pieces.values()] as (Piece & { version?: string; scrub?: string })[];
-  assert.ok(ps.every((p) => p.version && p.scrub === "4"));
+  assert.ok(ps.every((p) => p.version && p.scrub === "5"));
   assert.equal(auth.at(-1), "Bearer bl_test_k2_newsecret");
   await writeFile(s.tp, "");
   assert.match((await run(s.input, s.c)).note ?? "", /shorter/);
+});
+
+test("every piece carries the session ids the chat has shown so far, the latest last", async (t) => {
+  const s = await setup();
+  t.after(s.g.stop);
+  const A = "ses_4f7Kq9TzW2mB8xNc3RhP", B = "ses_9zZ8yY7xX6wW5vV4uU3t";
+  await writeFile(s.tp, line({ t: A }) + line({ t: B }));
+  await run(s.input, s.c);
+  await appendFile(s.tp, line({ t: "no id in this turn" }));
+  await run(s.input, s.c);
+  await appendFile(s.tp, line({ t: A }));
+  await run(s.input, s.c);
+  const ps = [...s.g.pieces.values()].sort((a, b) => a.offset - b.offset);
+  assert.deepEqual(ps.map((p) => p.sessions), [[A, B], [A, B], [B, A]]);
 });

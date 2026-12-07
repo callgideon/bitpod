@@ -6,7 +6,7 @@
 // with the same offset and cut time until it lands, so it lands once.
 // It never fails the turn: every error is printed as one line and exit is 0.
 import { createHmac, randomBytes } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,7 +25,9 @@ const SEND_TIMEOUT_MS = 30_000; // well inside the lock's stale time, so a stale
 
 export type HookInput = { session_id?: string; transcript_path?: string | null };
 export type Config = { dir: string; ingestUrl: string; fetch?: typeof fetch; now?: () => Date; pieceBytes?: number };
-type Cursor = { offset: number; marked: boolean; pending: { offset: number; end: number; cutAt: string; skipped?: boolean } | null };
+// seen: every bitloops session id the chat has shown so far, the latest last; sent with every piece, so
+// ingest can file a piece whose own text names none (core draft 33).
+type Cursor = { offset: number; marked: boolean; seen?: string[]; pending: { offset: number; end: number; cutAt: string; skipped?: boolean } | null };
 export type Answer = "ok" | "upgrade_available" | "too_old" | "disabled";
 export type RunResult = { sent: number; answer?: Answer; note?: string; skipped?: number };
 
@@ -72,7 +74,8 @@ export async function run(input: HookInput, c: Config): Promise<RunResult> {
   mkdirSync(join(c.dir, "cursors"), { recursive: true, mode: 0o700 });
   const chatId = hmac(salt(c.dir), `chat:${input.session_id}`).slice(0, 40);
   const curPath = join(c.dir, "cursors", `${chatId}.json`);
-  const unlock = lock(`${curPath}.lock`);
+  const lockPath = `${curPath}.lock`;
+  const unlock = lock(lockPath);
   if (!unlock) return { sent: 0, note: "another run holds this chat" };
   try {
     const cur = readJson<Cursor>(curPath, { offset: 0, marked: false, pending: null });
@@ -101,16 +104,18 @@ export async function run(input: HookInput, c: Config): Promise<RunResult> {
         writeJson(curPath, cur); // fixed before the send, so a retry sends the same piece
       }
       const p = cur.pending;
-      let piece: string, sessions: string[];
+      let piece: string, shown: string[] = [];
       if (p.skipped) {
         piece = JSON.stringify({ bitloops_hook: "line skipped: longer than one piece", bytes: p.end - p.offset }) + "\n";
-        sessions = [];
       } else {
         // the host's own session id never leaves this machine: it is replaced by the chat id
         const text = readBytes(tp, p.offset, p.end - p.offset).toString("utf8").split(input.session_id).join(chatId);
-        sessions = [...new Set(text.match(SESSION_IDS) ?? [])];
+        shown = text.match(SESSION_IDS) ?? [];
         piece = scrubText(text);
       }
+      const order = [...(cur.seen ?? []), ...shown];
+      const sessions = order.filter((x, i) => order.lastIndexOf(x) === i); // each id once, at its latest place
+      try { const t = new Date(); utimesSync(lockPath, t, t); } catch {} // the lock stays fresh across a long backlog
       const res = await (c.fetch ?? fetch)(`${c.ingestUrl}/chat`, {
         method: "POST",
         headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
@@ -121,6 +126,7 @@ export async function run(input: HookInput, c: Config): Promise<RunResult> {
       answer = body.answer;
       if (res.status !== 200 && res.status !== 201) return { sent, answer, note: `ingest answered ${res.status}; the piece waits for the next turn` };
       cur.offset = p.end;
+      cur.seen = sessions.slice(-64);
       cur.pending = null;
       writeJson(curPath, cur);
       sent++;
@@ -135,7 +141,7 @@ export async function run(input: HookInput, c: Config): Promise<RunResult> {
 // Key renewal: when ingest says the key is near its end, ask for a new one with
 // the old, and swap the file in one step so a run never reads half a key.
 async function renew(c: Config, old: string): Promise<string | undefined> {
-  const res = await (c.fetch ?? fetch)(`${c.ingestUrl}/key/renew`, { method: "POST", headers: { authorization: `Bearer ${old}` } }).catch(() => null);
+  const res = await (c.fetch ?? fetch)(`${c.ingestUrl}/key/renew`, { method: "POST", headers: { authorization: `Bearer ${old}` }, signal: AbortSignal.timeout(SEND_TIMEOUT_MS) }).catch(() => null);
   const k = res?.ok ? ((await res.json().catch(() => ({}))) as { key?: string }).key : undefined;
   if (!k || !/^bl_[A-Za-z0-9]+_[A-Za-z0-9]+_[A-Za-z0-9]+$/.test(k)) return; // try again next turn
   writeFileSync(join(c.dir, "key.tmp"), k + "\n", { mode: 0o600 });
