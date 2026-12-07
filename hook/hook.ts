@@ -26,8 +26,7 @@ const SEND_TIMEOUT_MS = 30_000; // well inside the lock's stale time, so a stale
 export type HookInput = { session_id?: string; transcript_path?: string | null };
 export type Config = { dir: string; ingestUrl: string; fetch?: typeof fetch; now?: () => Date; pieceBytes?: number };
 // seen: every bitloops session id the transcript shows up to its current end (scanned so far), the latest
-// last; sent with every piece, so ingest can file a piece of a long chat that came before the first id
-// ingest can file a piece whose own text names none (core draft 33).
+// last; sent with every piece, so ingest can file a piece of a long chat that came before the first id (core draft 33)
 type Cursor = { offset: number; marked: boolean; seen?: string[]; scanned?: number; pending: { offset: number; end: number; cutAt: string; skipped?: boolean } | null };
 export type Answer = "ok" | "upgrade_available" | "too_old" | "disabled";
 export type RunResult = { sent: number; answer?: Answer; note?: string; skipped?: number };
