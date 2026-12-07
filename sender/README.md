@@ -14,4 +14,4 @@ The head of `sender.ts` states the four-step contract, so a gateway in any langu
 
 The heartbeat reports, per writer: spool bytes, lines seen, not taken, failed, and batches stuck (refused by ingest, kept and retried).
 
-Test: `cd sender && node --test` (Node 22.18 or later).
+Test: `npm run check` at the top (Node 22.18 or later).

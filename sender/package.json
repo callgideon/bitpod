@@ -1,8 +1,0 @@
-{
-  "name": "@bitpod/sender",
-  "private": true,
-  "type": "module",
-  "engines": { "node": ">=22.18" },
-  "exports": { ".": "./sender.ts" },
-  "scripts": { "test": "node --test" }
-}
