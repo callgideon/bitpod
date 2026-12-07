@@ -26,6 +26,7 @@ Ask the person the rubric names to confirm each criterion on their page; `status
 - Draw a seeded sample with `draw`, of the size the settings give, and read it with `query_run`. The draw goes in the rubric's `read_draws`.
 - Draft one criterion for each red line, and one for each kind of failure whose share is above the setting or that a person named.
 - Each criterion asks whether the reply gave what was requested at that turn, in one respect. Write its `checks`, `pass` and `fail` in the company's words; `applies`: when the question is asked at all; `criterion_kind`: `red_line` or `quality`; `sees`: what the judge is shown beside the reply (`persona`, `history`, `requested`); `rests_on`: the ruling or `stated` line it comes from; up to two passing and two failing replies as `raw:` refs.
+- Where the company watches engagement, also propose red lines against replies that hold a user by pressure. Engagement itself is never a criterion.
 - Keep the number of criteria within the settings.
 - Name the rubric's two markers: the person of ours that `status` gives as `marker`, and the person the company named for checking replies as `customer_marker`.
 - Write the draft with `step_close`.

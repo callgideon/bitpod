@@ -9,7 +9,7 @@ outputs: [judge_run, judge_check]
 optional: false
 human: [marker, customer_marker]
 spends: true
-settings: [measure.flip.items, measure.check.marks_floor, measure.check.marks_rare_floor, measure.check.fails_floor, measure.check.agreement_floor, measure.check.kappa_floor]
+settings: [measure.rubric.rewordings_max, measure.flip.items, measure.check.marks_floor, measure.check.marks_rare_floor, measure.check.fails_floor, measure.check.agreement_floor, measure.check.kappa_floor]
 ---
 ## Goal
 
@@ -24,7 +24,12 @@ When a round opens, tell the person it names that replies are waiting on their p
 - Run `judge_run` on the newest rubric version and the frozen set: make its dry run first, then start it with the dry run's id. Follow it with `job_status`. If it pauses, `status` says why; go on when it resumes.
 - Run the flip control: `judge_run` again on the items it names, as its own run.
 - For each criterion, call `judge_check`. With too few marks it returns a round and a link, never verdicts; pass the link on.
-- When a round closes, call `judge_check` again. It returns the outcome and the replies where the judge and the person disagree. Go through those with the person: the criterion is unclear (reword it, which makes a new rubric version), the judge is wrong, the person changed their mind (they correct their own mark), or the judge cannot see what the person knows.
+- When a round closes, call `judge_check` again. It returns the outcome and the replies where the judge and the person disagree. Go through those with the person and sort each into one of four:
+  - the criterion is unclear: reword it, which makes a new rubric version and needs fresh marks;
+  - the judge is wrong: write that down for that reply when you close the step; nothing on this side changes the judge;
+  - the person changed their mind: they correct their own mark on their page;
+  - the judge cannot see what the person knows: propose dropping the criterion, and list it as not judged.
+- When a criterion has been reworded as often as the setting allows and still does not agree, report it as not judgeable, from the person's marks alone.
 
 ## Done when
 
