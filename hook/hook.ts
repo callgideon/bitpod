@@ -1,0 +1,145 @@
+// The upload hook (bitloops unit U12; contract C-3). Runs on the host's Stop
+// hook after each turn. For a transcript that shows a bitloops session id
+// (ses_...), it sends the new piece since its cursor, scrubbed on this
+// machine, to ingest, keyed by (chat id, offset). The cursor moves only after
+// ingest has the piece, so offsets per chat are gap-free; a piece is resent
+// with the same offset and cut time until it lands, so it lands once.
+// It never fails the turn: every error is printed as one line and exit is 0.
+import { createHmac, randomBytes } from "node:crypto";
+import { closeSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmdirSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { scrub } from "./scrub.ts";
+
+export const PROTOCOL = "2026-12-07"; // the hook's protocol date, sent with every upload
+export const CAN = ["chat_piece", "renew"]; // what this hook can do
+const SESSION_ID = /\bses_[A-Za-z0-9]{6,64}\b/;
+const SESSION_IDS = new RegExp(SESSION_ID.source, "g");
+const PIECE_BYTES = 4 << 20; // most bytes in one piece; a longer backlog goes as several
+const LOCK_STALE_MS = 120_000;
+
+export type HookInput = { session_id?: string; transcript_path?: string | null };
+export type Config = { dir: string; ingestUrl: string; fetch?: typeof fetch; now?: () => Date };
+type Cursor = { offset: number; marked: boolean; pending: { offset: number; end: number; cutAt: string } | null };
+export type Answer = "ok" | "upgrade_available" | "too_old" | "disabled";
+export type RunResult = { sent: number; answer?: Answer; note?: string };
+
+const readJson = <T>(p: string, d: T): T => { try { return JSON.parse(readFileSync(p, "utf8")) as T; } catch { return d; } };
+function writeJson(p: string, v: unknown): void {
+  writeFileSync(`${p}.tmp`, JSON.stringify(v), { mode: 0o600 });
+  renameSync(`${p}.tmp`, p);
+}
+
+// A per-machine secret, made once, so the chat id is a keyed hash: the host's
+// raw session id never leaves this machine (05-storage.md section 3).
+function salt(dir: string): string {
+  const p = join(dir, "salt");
+  try { return readFileSync(p, "utf8").trim(); } catch {}
+  const s = randomBytes(32).toString("hex");
+  writeFileSync(p, s, { mode: 0o600, flag: "wx" });
+  return readFileSync(p, "utf8").trim();
+}
+const hmac = (k: string, v: string) => createHmac("sha256", k).update(v).digest("hex");
+
+function readBytes(path: string, from: number, max: number): Buffer {
+  const fd = openSync(path, "r");
+  try {
+    const buf = Buffer.alloc(max);
+    const n = readSync(fd, buf, 0, max, from);
+    return buf.subarray(0, n);
+  } finally { closeSync(fd); }
+}
+
+// One run per transcript at a time: two Stop hooks of one chat must not race on its cursor.
+function lock(p: string): (() => void) | null {
+  try { mkdirSync(p); }
+  catch {
+    try { if (Date.now() - statSync(p).mtimeMs < LOCK_STALE_MS) return null; rmdirSync(p); mkdirSync(p); }
+    catch { return null; }
+  }
+  return () => { try { rmdirSync(p); } catch {} };
+}
+
+export async function run(input: HookInput, c: Config): Promise<RunResult> {
+  const tp = input.transcript_path;
+  if (!tp || !input.session_id) return { sent: 0, note: "no transcript path" };
+  const key = readFileSync(join(c.dir, "key"), "utf8").trim();
+  mkdirSync(join(c.dir, "cursors"), { recursive: true, mode: 0o700 });
+  const chatId = hmac(salt(c.dir), `chat:${input.session_id}`).slice(0, 40);
+  const curPath = join(c.dir, "cursors", `${chatId}.json`);
+  const unlock = lock(`${curPath}.lock`);
+  if (!unlock) return { sent: 0, note: "another run holds this chat" };
+  try {
+    const cur = readJson<Cursor>(curPath, { offset: 0, marked: false, pending: null });
+    const size = statSync(tp).size;
+    if (!cur.marked) {
+      // Only a chat that shows a bitloops session id is sent; the whole chat then goes, from its start.
+      if (!SESSION_ID.test(readBytes(tp, 0, Math.min(size, 64 << 20)).toString("utf8"))) return { sent: 0, note: "not a bitloops chat" };
+      cur.marked = true;
+      writeJson(curPath, cur);
+    }
+    let sent = 0, answer: Answer | undefined;
+    for (;;) {
+      if (!cur.pending) {
+        const raw = readBytes(tp, cur.offset, Math.min(size - cur.offset, PIECE_BYTES));
+        const end = raw.lastIndexOf(0x0a) + 1; // whole lines only
+        if (end <= 0) break;
+        cur.pending = { offset: cur.offset, end: cur.offset + end, cutAt: (c.now?.() ?? new Date()).toISOString() };
+        writeJson(curPath, cur); // fixed before the send, so a retry sends the same piece
+      }
+      const p = cur.pending;
+      const text = readBytes(tp, p.offset, p.end - p.offset).toString("utf8");
+      const sessions = [...new Set(text.match(SESSION_IDS) ?? [])];
+      const res = await (c.fetch ?? fetch)(`${c.ingestUrl}/chat`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+        body: JSON.stringify({ protocol: PROTOCOL, can: CAN, chat_id: chatId, offset: p.offset, end: p.end, cut_at: p.cutAt, sessions, piece: scrub(text) }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { answer?: Answer; renew?: boolean };
+      answer = body.answer;
+      if (res.status !== 200 && res.status !== 201) return { sent, answer, note: `ingest answered ${res.status}; the piece waits for the next turn` };
+      cur.offset = p.end;
+      cur.pending = null;
+      writeJson(curPath, cur);
+      sent++;
+      if (body.renew) await renew(c, key);
+      if (answer === "too_old" || answer === "disabled") break;
+    }
+    return { sent, answer };
+  } finally { unlock(); }
+}
+
+// Key renewal: when ingest says the key is near its end, ask for a new one with
+// the old, and swap the file in one step so a run never reads half a key.
+async function renew(c: Config, old: string): Promise<void> {
+  const res = await (c.fetch ?? fetch)(`${c.ingestUrl}/key/renew`, { method: "POST", headers: { authorization: `Bearer ${old}` } }).catch(() => null);
+  const k = res?.ok ? ((await res.json().catch(() => ({}))) as { key?: string }).key : undefined;
+  if (!k || !/^bl_[A-Za-z0-9]+_[A-Za-z0-9]+_[A-Za-z0-9]+$/.test(k)) return; // try again next turn
+  writeFileSync(join(c.dir, "key.tmp"), k + "\n", { mode: 0o600 });
+  renameSync(join(c.dir, "key.tmp"), join(c.dir, "key"));
+}
+
+const LINES: Record<Answer, string> = {
+  ok: "",
+  upgrade_available: "bitloops: a newer hook is available; your agent can update it.",
+  too_old: "bitloops: this hook is too old and has stopped sending; ask your agent to update it.",
+  disabled: "bitloops: the hook is switched off for this account.",
+};
+
+// Entry point for the host's Stop hook: stdin is the host's JSON.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  let raw = "";
+  for await (const ch of process.stdin) raw += ch;
+  const dir = process.env.BITLOOPS_DIR ?? join(homedir(), ".bitloops");
+  const cfg = readJson<{ ingest?: string }>(join(dir, "config.json"), {});
+  const ingestUrl = process.env.BITLOOPS_INGEST ?? cfg.ingest;
+  try {
+    if (!ingestUrl) throw new Error(`no ingest address in ${join(dir, "config.json")}`);
+    const r = await run(JSON.parse(raw || "{}") as HookInput, { dir, ingestUrl });
+    if (r.answer && LINES[r.answer]) console.error(LINES[r.answer]);
+  } catch (e) {
+    console.error(`bitloops hook: ${(e as Error).message}`);
+  }
+  process.exit(0);
+}
