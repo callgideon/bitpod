@@ -172,3 +172,7 @@ test("a bitloops key whose base64url secret holds - and _ goes whole, not up to 
   const out = scrub("key bl_live_0123456789abcdef_Ab-_c-d_zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz end");
   assert.equal(out, "key [bitloops key] end");
 });
+
+test("a bitloops key glued after a letter or _ goes too (loops-kb on scrub 9)", () => {
+  for (const pre of ["token_", "x", "KEY="]) assert.ok(!scrub(`${pre}bl_live_0123456789abcdef_Ab-_c-d_zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz end`).includes("Ab-_c-d_"), pre);
+});
