@@ -31,9 +31,10 @@ const PATTERNS: [RegExp, string][] = [
   // private keys, PEM or PGP, also when cut off before the END line
   [/-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|$)/g, "[private key]"],
   // a bitloops key, bl_<env>_<id>_<secret>: the secret is base64url, so it may hold - and _ and goes whole
-  // sign-in's exact form goes wherever it sits, glued after a letter or _ too (token_bl_live_...);
-  // any other bl_ key shape only at a word's start
-  [/bl_(?:live|test)_[A-Za-z0-9]{16}_[A-Za-z0-9_-]{43}/g, "[bitloops key]"],
+  // a person's key (bl_) and a capture token (blc_), in their exact printed form, go wherever they sit,
+  // glued after a letter or _ too (token_bl_live_...); any other bl_ shape only at a word's start
+  [/blc?_(?:live|test)_[A-Za-z0-9]{16}_[A-Za-z0-9_-]{43}/g, "[bitloops key]"],
+  [/\bblc_[A-Za-z0-9]+_[A-Za-z0-9]+_[A-Za-z0-9_-]+/g, "[bitloops key]"],
   [/\bbl_[A-Za-z0-9]+_[A-Za-z0-9]+_[A-Za-z0-9_-]+/g, "[bitloops key]"],
   [/\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g, "[aws key id]"],
   [/\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}\b/g, "[api key]"],
