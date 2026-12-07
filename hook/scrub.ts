@@ -1,13 +1,20 @@
 // Secrets out of text before it reaches raw, where nothing is ever deleted.
-// Shared by the copy job (our transcripts) and the upload hook (U12).
-// A transcript line is JSON: scrubLine decodes it and scrubs each string value,
-// so escaped quotes and newlines never hide a secret; a value under a secret's
-// name (password, token, ...) goes whole, spaces and all.
+// Shared by the copy job (our transcripts) and the upload hook (U12); bitloops
+// packages/ingress/src/scrub.ts is a copy, kept equal, and so is scrub.test.ts.
+// A transcript is JSON lines: each line is decoded and each string value
+// scrubbed (a string that is itself JSON is walked too), so escaped quotes and
+// newlines never hide a secret; a value under a secret's name, or beside a
+// name/key field holding one, goes whole. A line the scrub does not change is
+// kept byte for byte. A file whose lines are not all JSON is scrubbed whole.
+// Known limit: a bare secret with no name and no known shape (an AWS secret key
+// alone, a password in prose, -p<value>, a .pgpass line) cannot be found by a
+// pattern list.
 // ponytail: a fixed pattern list; extend it (and SCRUB_VERSION) as new secret shapes are seen.
-export const SCRUB_VERSION = "2";
+export const SCRUB_VERSION = "3";
 
-const NAME = String.raw`[A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?|auth)`;
+const NAME = String.raw`[A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|auth|authorization)s?`;
 const SECRET_NAME = new RegExp(`^${NAME}$`, "i");
+const Q = String.raw`\\*["']`; // a quote, escaped any number of levels
 
 const PATTERNS: [RegExp, string][] = [
   // private keys, PEM or PGP, also when cut off before the END line
@@ -26,24 +33,54 @@ const PATTERNS: [RegExp, string][] = [
   [/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/-]{12,}=*/gi, "$1 [token]"],
   // a password in a connection string, with or without a user (redis://:pw@host)
   [/\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@"']*:)[^\s@"'/]+@/gi, "$1[password]@"],
-  // NAME=value, NAME: "value with spaces", aws_secret_access_key = ...
-  [new RegExp(`\\b(${NAME})(["']?\\s*[:=]\\s*)(?:"[^"\\n]*"|'[^'\\n]*'|[^\\s"',;}]{4,})`, "gi"), "$1$2[secret]"],
+  // --password value, --api-key value
+  [new RegExp(`(--${NAME})\\s+(?!-)[^\\s"'\\\\]+`, "gi"), "$1 [secret]"],
+  // NAME=value, NAME: "value with spaces", {\"password\": \"...\"}, export TOKEN=\"...\"
+  [new RegExp(`\\b(${NAME})((?:${Q})?\\s*[:=]\\s*)(?:(\\\\*)(["'])[^\\n]*?\\3\\4|(?!\\[)[^\\s"'\\\\,;}]{4,})`, "gi"), "$1$2[secret]"],
 ];
 
 export function scrub(text: string): string {
   return PATTERNS.reduce((t, [re, to]) => t.replace(re, to), text);
 }
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
 function walk(v: unknown, under?: string): unknown {
-  if (typeof v === "string") return under && SECRET_NAME.test(under) && v.length >= 4 ? "[secret]" : scrub(v);
+  if (typeof v === "string") {
+    if (under && SECRET_NAME.test(under) && v.length >= 4) return "[secret]";
+    const t = v.trim();
+    if (t.startsWith("{") || t.startsWith("[")) {
+      try {
+        const inner = JSON.parse(t);
+        const out = walk(inner);
+        if (!same(out, inner)) return JSON.stringify(out);
+      } catch {}
+    }
+    return scrub(v);
+  }
   if (Array.isArray(v)) return v.map((x) => walk(x, under));
-  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k)]));
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    const named = [o.name, o.key, o.Name, o.Key].some((n) => typeof n === "string" && SECRET_NAME.test(n));
+    const inSecret = under !== undefined && SECRET_NAME.test(under); // everything under a secret's name is secret
+    return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, named && /^value$/i.test(k) && typeof x === "string" ? "[secret]" : walk(x, inSecret ? under : k)]));
+  }
   return v;
 }
 
-/** One transcript line: scrubbed value by value if it is JSON, as text if not. Keeps a trailing newline. */
+/** One transcript line: scrubbed value by value if it is JSON, as text if not. Unchanged lines come back as they were. */
 export function scrubLine(line: string): string {
   const nl = line.endsWith("\n") ? "\n" : "";
   const body = nl ? line.slice(0, -1) : line;
-  try { return JSON.stringify(walk(JSON.parse(body))) + nl; } catch { return scrub(body) + nl; }
+  let parsed: unknown;
+  try { parsed = JSON.parse(body); } catch { return scrub(body) + nl; }
+  const out = walk(parsed);
+  return same(out, parsed) ? line : JSON.stringify(out) + nl;
+}
+
+/** A whole transcript: line by line if every line is JSON, else the text whole (a key over several lines goes). */
+export function scrubText(text: string): string {
+  const lines = text.split(/(?<=\n)/);
+  const json = lines.every((l) => { if (!l.trim()) return true; try { JSON.parse(l); return true; } catch { return false; } });
+  return json ? lines.map(scrubLine).join("") : scrub(text);
 }

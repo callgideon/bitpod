@@ -10,7 +10,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmd
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { SCRUB_VERSION, scrubLine } from "./scrub.ts";
+import { SCRUB_VERSION, scrubText } from "./scrub.ts";
 
 export const PROTOCOL = "2026-12-07"; // the hook's protocol date, sent with every upload
 export const CAN = ["chat_piece", "renew"]; // what this hook can do
@@ -109,7 +109,7 @@ export async function run(input: HookInput, c: Config): Promise<RunResult> {
         // the host's own session id never leaves this machine: it is replaced by the chat id
         const text = readBytes(tp, p.offset, p.end - p.offset).toString("utf8").split(input.session_id).join(chatId);
         sessions = [...new Set(text.match(SESSION_IDS) ?? [])];
-        piece = text.split(/(?<=\n)/).map(scrubLine).join("");
+        piece = scrubText(text);
       }
       const res = await (c.fetch ?? fetch)(`${c.ingestUrl}/chat`, {
         method: "POST",

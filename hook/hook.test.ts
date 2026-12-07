@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run, type Config } from "./hook.ts";
-import { scrub, scrubLine } from "./scrub.ts";
 
 type Piece = { chat_id: string; offset: number; end: number; cut_at: string; sessions: string[]; piece: string; protocol: string };
 
@@ -134,51 +133,6 @@ test("as the host runs it: bad input never fails the turn", async () => {
   }
 });
 
-// Every shape is made up. Each must go, plain and inside a JSON transcript line.
-const SECRETS: Record<string, string> = {
-  openai: "sk-proj-Abc123def456ghi789jkl012",
-  stripe: "sk_live_51Habcdefghijklmnop",
-  google: "AIzaSyA1b2c3d4e5f6g7h8i9j0kLmNoPqRsTuVw",
-  hf: "hf_AbCdEfGhIjKlMnOpQrStUvWx",
-  github_pat: "github_pat_11ABCDEFG0abcdefghij_klmnopqrstuvwxyz",
-  ghp: "ghp_abcdefghijklmnopqrstuvwxyz0123",
-  gitlab: "glpat-abcdefghij0123456789",
-  slack: "xoxb-1234567890-abcdefghij",
-  bitloops: "bl_prod_k7_s3cr3tv4lu3",
-  aws_id: "AKIAABCDEFGHIJKLMNOP",
-  jwt: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.abcdefghijklmnop",
-};
-const ASSIGNED: Record<string, [string, string]> = {
-  bearer: ["Authorization: Bearer abcdefghijklmnop1234", "abcdefghijklmnop1234"],
-  basic: ["Authorization: Basic dXNlcjpwYXNzd29yZDEyMw==", "dXNlcjpwYXNzd29yZDEyMw"],
-  aws_secret: ["aws_secret_access_key = wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY", "wJalrXUtnFEMIK7MDENG"],
-  db_password: ["DB_PASSWORD=hunter2hunter2", "hunter2hunter2"],
-  client_secret: ["CLIENT_SECRET=cs_abcdef123456", "cs_abcdef123456"],
-  auth_token: ["AUTH_TOKEN=at_abcdef123456", "at_abcdef123456"],
-  token: ["TOKEN=tk_abcdef123456", "tk_abcdef123456"],
-  spaced: ['password: "correct horse battery"', "correct horse"],
-  pg_url: ["postgres://app:pgpass9876@db.local/x", "pgpass9876"],
-  redis_url: ["redis://:redispass42@cache:6379", "redispass42"],
-  pem: ["-----BEGIN RSA PRIVATE KEY-----\nMIIEabcdef\n-----END RSA PRIVATE KEY-----", "MIIEabcdef"],
-  pem_cut: ["-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk", "b3BlbnNzaC1rZXk"],
-  pgp: ["-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBGabc\n-----END PGP PRIVATE KEY BLOCK-----", "lQOYBGabc"],
-};
-
-test("scrub: each secret shape goes, plain, inside a JSON line, after an escaped newline, and as a named value", () => {
-  const cases: [string, string, string][] = [
-    ...Object.entries(SECRETS).map(([n, v]) => [n, v, v] as [string, string, string]),
-    ...Object.entries(ASSIGNED).map(([n, [text, leak]]) => [n, text, leak] as [string, string, string]),
-  ];
-  for (const [name, text, leak] of cases) {
-    assert.ok(!scrub(text).includes(leak), `${name}: plain`);
-    for (const l of [line({ type: "tool_result", content: text }), line({ content: `ls\n${text}\nok` }), line({ message: { content: [{ type: "text", text: `see ${text}` }] } })])
-      assert.ok(!scrubLine(l).includes(leak), `${name}: in ${l}`);
-  }
-  assert.equal(scrubLine(line({ password: "a b c d" })), line({ password: "[secret]" }), "a value under a secret's name goes whole");
-  assert.equal(scrubLine("not json sk-proj-Abc123def456ghi789jkl012\n"), "not json [api key]\n");
-  assert.equal(scrubLine(line({ text: "nothing here", n: 3 })), line({ text: "nothing here", n: 3 }), "clean lines are unchanged");
-});
-
 test("the host's raw session id never leaves the machine; the chat id goes in its place", async (t) => {
   const s = await setup();
   t.after(s.g.stop);
@@ -220,7 +174,7 @@ test("every upload carries the hook and scrub versions; a renewed key is used at
   await appendFile(s.tp, line({ t: "two" }));
   await run(s.input, { ...s.c, fetch: f });
   const ps = [...s.g.pieces.values()] as (Piece & { version?: string; scrub?: string })[];
-  assert.ok(ps.every((p) => p.version && p.scrub === "2"));
+  assert.ok(ps.every((p) => p.version && p.scrub === "3"));
   assert.equal(auth.at(-1), "Bearer bl_test_k2_newsecret");
   await writeFile(s.tp, "");
   assert.match((await run(s.input, s.c)).note ?? "", /shorter/);
