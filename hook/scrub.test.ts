@@ -16,6 +16,7 @@ const SECRETS: Record<string, string> = {
   gitlab: "glpat-abcdefghij0123456789",
   slack: "xoxb-1234567890-abcdefghij",
   bitloops: "bl_prod_k7_s3cr3tv4lu3",
+  bitloops_base64url: "bl_live_0123456789abcdef_Ab-_c-d_zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
   aws_id: "AKIAABCDEFGHIJKLMNOP",
   jwt: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.abcdefghijklmnop",
 };
@@ -165,4 +166,9 @@ test("scrub 8: a quoted value of any length goes whole; an escaped quote inside 
   const out = scrubLine(deep);
   assert.ok(!out.includes("Xq7deep"));
   JSON.parse(out);
+});
+
+test("a bitloops key whose base64url secret holds - and _ goes whole, not up to its first - or _", () => {
+  const out = scrub("key bl_live_0123456789abcdef_Ab-_c-d_zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz end");
+  assert.equal(out, "key [bitloops key] end");
 });

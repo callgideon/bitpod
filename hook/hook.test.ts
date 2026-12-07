@@ -18,7 +18,7 @@ async function ingest() {
     let raw = "";
     for await (const c of req) raw += c;
     if (st.down) { res.writeHead(503).end(); return; }
-    if (req.url === "/key/renew") { st.renewed++; res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ key: "bl_test_k2_newsecret" })); return; }
+    if (req.url === "/key/renew") { st.renewed++; res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ key: "bl_test_2123456789abcdef_Nn2-_yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy" })); return; }
     const p = JSON.parse(raw) as Piece;
     // core draft 33: the latest session has no org yet: nothing is stored, 202
     if (st.noOrg.has(p.sessions.at(-1)!)) { res.writeHead(202, { "content-type": "application/json" }).end(JSON.stringify({ answer: "ok", written: false })); return; }
@@ -117,7 +117,7 @@ test("renewal swaps the key file; too_old stops sending", async (t) => {
   await writeFile(s.tp, line({ result: "ses_4f7Kq9TzW2mB8xNc3RhP" }));
   s.g.st.renew = true;
   await run(s.input, s.c);
-  assert.equal((await readFile(join(s.dir, "key"), "utf8")).trim(), "bl_test_k2_newsecret");
+  assert.equal((await readFile(join(s.dir, "key"), "utf8")).trim(), "bl_test_2123456789abcdef_Nn2-_yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy");
   s.g.st.renew = false;
   s.g.st.answer = "too_old";
   await appendFile(s.tp, line({ a: 1 }));
@@ -176,8 +176,8 @@ test("every upload carries the hook and scrub versions; a renewed key is used at
   await appendFile(s.tp, line({ t: "two" }));
   await run(s.input, { ...s.c, fetch: f });
   const ps = [...s.g.pieces.values()] as (Piece & { version?: string; scrub?: string })[];
-  assert.ok(ps.every((p) => p.version && p.scrub === "8"));
-  assert.equal(auth.at(-1), "Bearer bl_test_k2_newsecret");
+  assert.ok(ps.every((p) => p.version && p.scrub === "9"));
+  assert.equal(auth.at(-1), "Bearer bl_test_2123456789abcdef_Nn2-_yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy");
   await writeFile(s.tp, "");
   assert.match((await run(s.input, s.c)).note ?? "", /shorter/);
 });
