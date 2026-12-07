@@ -22,7 +22,7 @@ One question: "Which use of the model in <product> matters most to you? One sent
 ## Do
 
 1. Turn the answer into a short name, in the person's words.
-2. Write the `project` record with `record_put`: the name, a category from the list `status` gives, `covers` empty, `answerable` the person's role.
+2. Write the `project` record with `record_put`: `project_name`, a category from the list `status` gives, `covers` empty, `answerable` the person's role.
 3. Tell the person the name, and that another project can be added later without connecting the data again.
 4. Call `step_close`.
 
