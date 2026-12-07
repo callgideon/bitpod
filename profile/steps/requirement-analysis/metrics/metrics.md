@@ -27,7 +27,7 @@ Propose each number in their words and ask whether it is the one they would watc
 - Write each number as a `metric` with `record_put`: the customer's word for it, one plain sentence, the project, how it is shown, the lines it serves, its query, a baseline that is a `q:` ref from `query_run` (never a typed value), examples (one trace it counts, one it does not), and who answers for it.
 - Mark one as `main`: a share or a rate, never a raw count. Others are guardrails or other.
 - A number that cannot be computed yet is written with `missing`: one line on what is absent.
-- Where users' behaviour points against a wish, record the evidence in `contested_by` and keep both.
+- If you find evidence that disagrees with a metric, record it in `contested_by` and keep the metric.
 
 ## Done when
 
