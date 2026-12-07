@@ -3,7 +3,7 @@ id: requirement-analysis/agreement
 was: []
 title: Let each person answerable for a metric say yes to it
 needs: [requirement-analysis/metrics]
-tools: [status, step_close]
+tools: [status, record_put, step_close]
 inputs: [metric]
 outputs: []
 optional: true
@@ -24,6 +24,7 @@ Tell each person answerable for a metric that it waits for them on their page, a
 - Read from `status` which metrics have no yes, and who answers for each.
 - Tell those people, once, where to find their page. Answer their questions about what a metric counts by pointing at its definition and examples.
 - If a person says a metric is wrong, write down what they said as a `stated` line in the interview's way, and let the metrics step propose a new version.
+- If two people disagree about a metric, do not settle it: start the choices step.
 
 ## Done when
 
