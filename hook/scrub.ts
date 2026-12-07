@@ -5,12 +5,16 @@
 // scrubbed (a string that is itself JSON is walked too), so escaped quotes and
 // newlines never hide a secret; a value under a secret's name, or beside a
 // name/key field holding one, goes whole. A line the scrub does not change is
-// kept byte for byte. A file whose lines are not all JSON is scrubbed whole.
+// kept byte for byte; "does not change" is judged on every string in the line
+// as written, so a key given twice cannot hide a secret in the copy JSON.parse
+// drops. Lines that are not JSON are scrubbed as text, each run of them whole
+// (a private key over several lines goes), and never turn off the JSON lines'
+// decode.
 // Known limit: a bare secret with no name and no known shape (an AWS secret key
 // alone, a password in prose, -p<value>, a .pgpass line) cannot be found by a
 // pattern list.
 // ponytail: a fixed pattern list; extend it (and SCRUB_VERSION) as new secret shapes are seen.
-export const SCRUB_VERSION = "3";
+export const SCRUB_VERSION = "4";
 
 const NAME = String.raw`[A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|auth|authorization)s?`;
 const SECRET_NAME = new RegExp(`^${NAME}$`, "i");
@@ -68,6 +72,27 @@ function walk(v: unknown, under?: string): unknown {
   return v;
 }
 
+// Every string literal of a JSON line as written, duplicates included: would
+// any be scrubbed, by its own content or by the name of the key before it?
+const LITERAL = /"(?:[^"\\]|\\.)*"/g;
+function anyLiteralSecret(body: string): boolean {
+  let lastKey: string | undefined;
+  for (const m of body.matchAll(LITERAL)) {
+    let v: string;
+    try { v = JSON.parse(m[0]); } catch { return true; }
+    const after = body.slice(m.index! + m[0].length).trimStart();
+    if (after.startsWith(":")) {
+      lastKey = v;
+      // a secret's name before an object or list: whatever is under it goes
+      if (SECRET_NAME.test(v) && /^:\s*[[{]/.test(after)) return true;
+      continue;
+    }
+    if (walk(v, lastKey) !== v) return true;
+    lastKey = undefined;
+  }
+  return false;
+}
+
 /** One transcript line: scrubbed value by value if it is JSON, as text if not. Unchanged lines come back as they were. */
 export function scrubLine(line: string): string {
   const nl = line.endsWith("\n") ? "\n" : "";
@@ -75,12 +100,17 @@ export function scrubLine(line: string): string {
   let parsed: unknown;
   try { parsed = JSON.parse(body); } catch { return scrub(body) + nl; }
   const out = walk(parsed);
-  return same(out, parsed) ? line : JSON.stringify(out) + nl;
+  return same(out, parsed) && !anyLiteralSecret(body) ? line : JSON.stringify(out) + nl;
 }
 
-/** A whole transcript: line by line if every line is JSON, else the text whole (a key over several lines goes). */
+const isJson = (l: string) => { try { JSON.parse(l); return true; } catch { return false; } };
+
+/** A whole transcript: JSON lines one by one; each run of other lines as text, whole. */
 export function scrubText(text: string): string {
-  const lines = text.split(/(?<=\n)/);
-  const json = lines.every((l) => { if (!l.trim()) return true; try { JSON.parse(l); return true; } catch { return false; } });
-  return json ? lines.map(scrubLine).join("") : scrub(text);
+  let out = "", run = "";
+  for (const l of text.split(/(?<=\n)/)) {
+    if (l.trim() && isJson(l)) { out += scrub(run) + scrubLine(l); run = ""; }
+    else run += l;
+  }
+  return out + scrub(run);
 }

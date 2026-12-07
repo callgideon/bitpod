@@ -87,3 +87,18 @@ test("item 6: a line with no secret passes byte for byte", () => {
   const t = '{"n":1.0}\n{"a":"b"}\n';
   assert.equal(scrubText(t), t);
 });
+
+test("review of scrub 3: a key given twice cannot hide a secret in the copy JSON.parse drops", () => {
+  for (const l of ['{"a":"sk-proj-Abc123def456ghi789jkl012","a":"clean"}\n', '{"password":"pw one two","password":"x"}\n', '{"secrets":{"a":"hidden1"},"secrets":1}\n']) {
+    const out = scrubLine(l);
+    for (const leak of ["sk-proj-Abc123", "pw one two", "hidden1"]) assert.ok(!out.includes(leak), `${leak} in ${out}`);
+  }
+  assert.equal(scrubLine('{"usage":{"input_tokens":532,"output_tokens":12}}\n'), '{"usage":{"input_tokens":532,"output_tokens":12}}\n', "token counts are not secrets");
+});
+
+test("review of scrub 3: one line that is not JSON leaves the JSON lines' decode on", () => {
+  const t = "a note, not json\n" + line({ content: "ls\nDB_PASSWORD=hunter2hunter2\nok" }) + line({ n: 1.0 }).replace("1", "1.0") + "-----BEGIN RSA PRIVATE KEY-----\nMIIEbody\n";
+  const out = scrubText(t);
+  assert.ok(!out.includes("hunter2") && !out.includes("MIIEbody"), out);
+  assert.ok(out.startsWith("a note, not json\n") && out.includes('{"n":1.0}\n'), out);
+});
