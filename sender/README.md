@@ -10,7 +10,7 @@ The head of `sender.ts` states the four-step contract, so a gateway in any langu
 | `batchBytes` | cut a batch at this size |
 | `spoolBytes` | the cap; past it a line is not taken and is counted |
 
-`requestLine()` makes `prompt_id` (hash of the exact system prompt) and `tools_id` (hash of the tool definitions, keys in a fixed order) and flags each missing required field as `missing:<field>`; the gateway supplies the rest of the `request` line.
+`requestLine()` reads the request as sent from `request_body` (the pack's name) and makes `prompt_id` (hash of the exact system prompt) and `tools_id` (hash of the tool definitions, keys in a fixed order) and flags each missing required field as `missing:<field>`; the gateway supplies the rest of the `request` line.
 
 The heartbeat reports, per writer: spool bytes, lines seen, not taken, failed, and batches stuck (refused by ingest, kept and retried).
 

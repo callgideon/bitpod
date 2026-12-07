@@ -52,7 +52,7 @@ function systemPrompt(req: Record<string, unknown> | undefined): unknown {
 // gateway gives everything else; event_id is filled by the sender at append.
 export function requestLine(line: Record<string, unknown>): Record<string, unknown> {
   const out = { ...line };
-  const req = line.request as Record<string, unknown> | undefined;
+  const req = line.request_body as Record<string, unknown> | undefined; // the pack's name for the request as sent
   const sys = systemPrompt(req);
   if (out.prompt_id === undefined && sys !== undefined) out.prompt_id = sha(typeof sys === "string" ? sys : canon(sys));
   if (out.tools_id === undefined && req?.tools !== undefined) out.tools_id = sha(canon(req.tools));

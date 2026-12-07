@@ -34,7 +34,7 @@ async function ingest(refuse = false) {
 const opts = async (over: Partial<SenderOptions> = {}): Promise<SenderOptions> => ({
   dir: await tmp(), writer: "gw1", scope: { org: "o1", ws: "w1" }, batchSeconds: 60, batchBytes: 1 << 20, spoolBytes: 1 << 24, ...over,
 });
-const req = (i: number) => ({ gateway_request_id: `r${i}`, model: "m", request: { messages: [{ role: "user", content: `made-up ${i}` }] } });
+const req = (i: number) => ({ gateway_request_id: `r${i}`, model: "m", request_body: { messages: [{ role: "user", content: `made-up ${i}` }] } });
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `r${i}`).sort();
 
 test("every captured line lands once; a second pass sends nothing", async (t) => {
@@ -139,8 +139,8 @@ test("an error in a shipper pass is counted and never ends the process", async (
 
 test("the line: prompt_id and tools_id made at capture, missing fields flagged, identical lines get two ids", async () => {
   const tools = [{ type: "function", function: { name: "f", parameters: { b: 1, a: 2 } } }];
-  const a = requestLine({ request: { messages: [{ role: "system", content: "be brief" }], tools }, model: "m" });
-  const b = requestLine({ request: { system: "be brief", tools: [{ function: { parameters: { a: 2, b: 1 }, name: "f" }, type: "function" }] } });
+  const a = requestLine({ request_body: { messages: [{ role: "system", content: "be brief" }], tools }, model: "m" });
+  const b = requestLine({ request_body: { system: "be brief", tools: [{ function: { parameters: { a: 2, b: 1 }, name: "f" }, type: "function" }] } });
   assert.equal(a.prompt_id, b.prompt_id);
   assert.equal(a.tools_id, b.tools_id);
   assert.deepEqual(a.flags, ["missing:conversation_id", "missing:end_user_id", "missing:requested_at", "missing:replied_at", "missing:http_status"]);
