@@ -6,3 +6,5 @@ The capture for a product that calls its model directly or through its own proxy
 - **Proxy hook**: `captureExchange(spool, exchange)`, called by your proxy after it has sent the reply.
 
 It fails open: nothing runs before the reply has gone back, nothing throws into your code, a failure is only counted. No dependencies; Node 22.18 or later. Test: `npm test` in this folder.
+
+One package: `@bitpod/capture` also exports `Sender` and `startShipper` from `sender/`, so the customer installs one thing.
