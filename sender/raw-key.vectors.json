@@ -1,0 +1,11 @@
+[
+  { "batch": { "scope": { "org": "org_a1", "ws": "ws_a1" }, "kind": "request", "cutAt": "2026-12-07T10:59:59.987Z", "writer": "gw3", "batchId": "0b9e1c1e-2f6a-4d55-9d2e-3a1f0c7b9a10" },
+    "key": "raw/v1/org=org_a1/ws=ws_a1/kind=request/dt=2026-12-07/hr=10/105959987-gw3-0b9e1c1e-2f6a-4d55-9d2e-3a1f0c7b9a10.jsonl.zst" },
+  { "batch": { "scope": { "org": "org_a1", "user": "usr_b2" }, "kind": "chat", "cutAt": "2026-12-31T23:59:59.999Z", "writer": "hook", "batchId": "ab12.0.10" },
+    "key": "raw/v1/org=org_a1/user=usr_b2/kind=chat/dt=2026-12-31/hr=23/235959999-hook-ab12.0.10.jsonl.zst" },
+  { "batch": { "scope": { "org": "org_a1" }, "kind": "tool_log", "cutAt": "2027-01-01T00:00:00.000Z", "writer": "tool_server", "batchId": "u1" },
+    "key": "raw/v1/org=org_a1/kind=tool_log/dt=2027-01-01/hr=00/000000000-tool_server-u1.jsonl.zst" },
+  { "batch": { "scope": { "org": "org_a1", "ws": "ws_a1" }, "kind": "request", "cutAt": "2026-12-07T10:00:00.000Z", "writer": "gw-3", "batchId": "u1" }, "key": null },
+  { "batch": { "scope": { "org": "org_a1", "ws": "ws_a1" }, "kind": "record_copy", "cutAt": "2026-12-07T10:00:00.000Z", "writer": "gw3", "batchId": "u1" }, "key": null },
+  { "batch": { "scope": { "org": "org_a1", "ws": "ws_a1", "user": "usr_b2" }, "kind": "chat", "cutAt": "2026-12-07T10:00:00.000Z", "writer": "gw3", "batchId": "u1" }, "key": null }
+]
