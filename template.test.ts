@@ -1,0 +1,37 @@
+// U11's check of the template parts it owns: the skill file carries no logic,
+// number, address or secret; it names only the core's tools; the Claude Code
+// package points at real files. The address is one placeholder,
+// ${BITLOOPS_SERVER}, filled in when a release serves the files.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+
+const OWNED = ["profile/skills/bitloops/SKILL.md", "AGENTS.md", "auth/README.md", "profile/profile.md", "profile/agent.md", ".claude-plugin/plugin.json",
+  ...readdirSync("profile/tools").map((f) => `profile/tools/${f}`)];
+const read = (f: string) => readFileSync(f, "utf8");
+const SECRET = [/\bbl_[A-Za-z0-9]+_[A-Za-z0-9]+_[A-Za-z0-9]+\b/, /\bBearer\s+[A-Za-z0-9._~+/-]{12,}/, /\b(?:sk|pk)-[A-Za-z0-9_-]{16,}/, /-----BEGIN [A-Z ]*PRIVATE KEY/, /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/];
+
+test("no address of ours and no secret in the template's own files", () => {
+  for (const f of OWNED) {
+    const t = read(f);
+    assert.ok(!/\bhttps?:\/\//.test(t), `${f}: an address; use \${BITLOOPS_SERVER}`);
+    for (const re of SECRET) assert.ok(!re.test(t), `${f}: ${re}`);
+  }
+});
+
+test("the skill file: name and description only in its header; no number; names only core tools", () => {
+  const t = read("profile/skills/bitloops/SKILL.md");
+  const head = /^---\n([\s\S]*?)\n---\n/.exec(t)?.[1] ?? "";
+  assert.deepEqual(head.split("\n").map((l) => l.split(":")[0]), ["name", "description"]);
+  assert.ok(!/[0-9]/.test(t), "a number in the skill file");
+  const tools = new Set([...read("profile/tools/core.md").matchAll(/`([a-z_]+)`/g)].map((m) => m[1]));
+  for (const [, w] of t.matchAll(/`([a-z]+_[a-z_]+|status)`/g)) assert.ok(tools.has(w), `${w} is not a core tool`);
+});
+
+test("the Claude Code package: the skill, the server entry with the key read from its file, the hook", () => {
+  const p = JSON.parse(read(".claude-plugin/plugin.json"));
+  assert.ok(existsSync(`${p.skills}bitloops/SKILL.md`));
+  assert.equal(p.mcpServers.bitloops.url, "${BITLOOPS_SERVER}");
+  assert.match(p.mcpServers.bitloops.headersHelper, /\.bitloops\/key/);
+  assert.match(p.hooks.Stop[0].hooks[0].command, /hook\/hook\.ts/);
+});

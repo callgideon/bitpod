@@ -1,0 +1,16 @@
+{
+  "name": "bitloops",
+  "description": "bitloops for Claude Code: the skill file, the server entry and the hook.",
+  "version": "0.1.0",
+  "skills": "./profile/skills/",
+  "mcpServers": {
+    "bitloops": {
+      "type": "http",
+      "url": "${BITLOOPS_SERVER}",
+      "headersHelper": "sh -c 'printf \"{\\\"Authorization\\\":\\\"Bearer %s\\\"}\" \"$(cat \"$HOME/.bitloops/key\")\"'"
+    }
+  },
+  "hooks": {
+    "Stop": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hook/hook.ts\"" }] }]
+  }
+}
