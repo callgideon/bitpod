@@ -1,0 +1,39 @@
+---
+id: evals/baseline
+was: []
+title: Write down what the replies do today, and how far to trust each figure
+needs: [evals/judge-check]
+tools: [status, judge_run, judge_check, query_run, step_close]
+inputs: [rubric, eval_set, judge_run, judge_check, marks]
+outputs: [baseline]
+optional: false
+human: [customer_marker]
+spends: true
+settings: [measure.judge.unjudged_incomplete_share, measure.report.examples]
+---
+## Goal
+
+The baseline: for each criterion, what was found on the frozen set and how far to trust it, quoting the rubric version it was measured with. It is written now, and again each time a round closes, a flip is decided or the rubric is accepted.
+
+## Ask the person
+
+When `status` offers it, ask the person to accept the rubric on their page. Do not wait for the answer.
+
+## Do
+
+- If a round has closed since the last baseline, judge its marked replies again with `judge_run`, as an anchor, before writing. If more verdicts moved than in the flip control, call `judge_check` again first.
+- Write the baseline with `step_close`. It quotes the newest rubric version, the set and the checks.
+- Read the findings with `query_run` and give them in the order the result gives, each with the words that come with it. Red lines are given even when nothing failed.
+- Word every figure "of the conversations sampled", never "of all replies".
+
+## Done when
+
+A baseline quotes the newest rubric version.
+
+## Never
+
+- Never type a figure; every figure comes from a query.
+- Never put a counted figure and a judged figure about the same thing into one number.
+- Never put verdicts of two judge versions or two set versions into one figure.
+- Never call a business number (length, whether the user went on, engagement) a quality figure.
+- Never say a figure got better or worse by reading two baselines side by side.

@@ -1,0 +1,45 @@
+---
+id: account/org
+was: []
+title: Join or create the person's company on bitloops
+needs: []
+tools: [status, org_join, org_create, org_invite]
+inputs: []
+outputs: []
+optional: false
+human: []
+spends: false
+settings: [core.orgs_created_per_day, core.invites_per_org_day]
+---
+## Goal
+
+The session belongs to an org: the person's company on bitloops. Its state is read from the register, so this step writes no step record.
+
+## Ask the person
+
+Only what the register cannot answer, one question at a time: which org, when they belong to several; whether someone at the company has set bitloops up already, when they belong to none and have no invite; the company's name, when they create one.
+
+## Do
+
+1. Call `status`. It shows the invites for the person's verified email, the orgs they belong to, or neither.
+2. **An invite.** Call `org_join` with it and give the person the link. They accept in their own browser; a tool cannot accept for them. Then call `status` again.
+3. **One org.** Nothing to ask: the session is bound to it.
+4. **Several orgs.** Show the list, ask which one, and pass it to `status`.
+5. **No org and no invite.** Ask: "Has someone at your company set bitloops up already?"
+   - Yes: tell them to ask that person for an invite to the email they signed in with, and stop here until it arrives.
+   - No: ask for the company's name, propose a short name from it (lowercase letters, digits and dashes), say they will be its admin, and when they agree call `org_create`.
+6. If `org_create` answers that an org exists for the company's email domain, tell the person and suggest they ask its admin for an invite. Call `org_create` again with `confirm_new` only if the person says yes to a separate org.
+7. When an admin names someone to bring in, call `org_invite` with that email and a role, `member` unless they say `admin`. The invited person gets an email with a link; `status` lists the invite as waiting until it is accepted.
+
+If an invite has expired, or was sent to another address than the one the person signed in with, say so and ask them to get a new invite from an admin.
+
+## Done when
+
+The register holds a `member` row for the person in an org, and `status` names that org for this session.
+
+## Never
+
+- Accept an invite for the person, or tell them it is accepted before they have done it in their browser.
+- Create a second org for a company without the person's own yes to a separate org.
+- Write a person's email anywhere but the invite.
+- Ask more than one question at a time.
