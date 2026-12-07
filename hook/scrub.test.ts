@@ -118,7 +118,9 @@ test("counts are not secrets: max_tokens=4096 and tokens: 1234 pass unchanged", 
 });
 
 test("linear time: 1 MiB unbroken runs with - or . scrub in well under a second", () => {
-  const runs = ["ab-".repeat(350_000), Buffer.alloc(786_432, 7).toString("base64url").replace(/(.{40})/g, "$1-."), "a.".repeat(524_288)];
+  let slow = "";
+  for (let k = 1400; k >= 1; k--) slow += "pwd=" + "\\".repeat(k) + '"';
+  const runs = [slow, "ab-".repeat(350_000), Buffer.alloc(786_432, 7).toString("base64url").replace(/(.{40})/g, "$1-."), "a.".repeat(524_288)];
   for (const r of runs) {
     const t0 = performance.now();
     scrubText(line({ out: r }) + r + "\n");
@@ -138,4 +140,17 @@ test("under a secret's name any non-empty value goes; untouched bytes stay as wr
   assert.equal(scrubLine('{"password":"Zq7"}'), '{"password":"[secret]"}');
   assert.equal(scrubLine('{"n":1.0,"big":12345678901234567890,"password":"Zq7","p":""}'), '{"n":1.0,"big":12345678901234567890,"password":"[secret]","p":""}');
   assert.ok(!scrub("PASSWORD=[Xq7pw2").includes("Xq7pw2"));
+});
+
+test("a key given twice: the name-and-value rule and the inner JSON still apply", () => {
+  for (const l of ['{"value":"Xq7pw2","name":"DB_PASSWORD","name":"x"}', '{"env":[{"value":"Xq7pw2","name":"DB_PASSWORD"}],"b":1,"b":2}',
+    '{"t":"[{\\"name\\":\\"DB_PASSWORD\\",\\"value\\":\\"Xq7pw2\\"}]","t":1}']) {
+    const out = scrubLine(l);
+    assert.ok(!out.includes("Xq7pw2"), out);
+    JSON.parse(out);
+  }
+});
+
+test("a cut-off line scrubbed as text: a quoted value with no closing quote goes to the line's end", () => {
+  assert.ok(!scrubText('{"ok":1}\n{"password":"Xq7pw2').includes("Xq7pw2"));
 });

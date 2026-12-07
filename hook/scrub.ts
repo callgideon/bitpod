@@ -10,11 +10,13 @@
 // drops. Lines that are not JSON are scrubbed as text, each run of them whole
 // (a private key over several lines goes), and never turn off the JSON lines'
 // decode.
+// It errs on the safe side: everything under a secret's name goes, so {"token":"Hello"} and
+// {"auth":{"type":"oauth"}} lose their values.
 // Known limit: a bare secret with no name and no known shape (an AWS secret key
 // alone, a password in prose, -p<value>, a .pgpass line) cannot be found by a
 // pattern list.
 // ponytail: a fixed pattern list; extend it (and SCRUB_VERSION) as new secret shapes are seen.
-export const SCRUB_VERSION = "6";
+export const SCRUB_VERSION = "7";
 
 // The name's prefix is bounded and, where a name may start anywhere, begins only where a name can (AT),
 // so a long run of name characters is never rescanned from each position (the scrub stays linear).
@@ -45,14 +47,20 @@ const PATTERNS: [RegExp, string][] = [
 ];
 // --password value, --api-key 'quoted value'; never a count
 const FLAG = new RegExp(`(--${NAME})(\\s+)(?!-)("[^"\\n]*"|'[^'\\n]*'|[^\\s"'\\\\]+)`, "gi");
+// A quoted value runs to the next quote of its kind (at most 4 KiB, no backtracking, so the scrub stays
+// linear), or to the line's end if there is none (a cut-off line); its quotes and escapes are kept.
 // NAME=value, NAME: "value with spaces", {\"password\": \"...\"}, export TOKEN=\"...\", PASSWORD=ab,cd; never a count
-const ASSIGNED = new RegExp(`${AT}(${NAME})((?:${Q})?\\s*[:=]\\s*)((\\\\*)(["'])[^\\n]*?\\4\\5|(?!\\[[a-z ]+\\])[^\\s"'\\\\}]+)`, "gi");
+const ASSIGNED = new RegExp(`${AT}(${NAME})((?:${Q})?\\s*[:=]\\s*)(?:(\\\\*)(?:"([^"\\n]{0,4096})|'([^'\\n]{0,4096}))|((?!\\[[a-z ]+\\])[^\\s"'\\\\}]+))`, "gi");
 
 export function scrub(text: string): string {
   const t = PATTERNS.reduce((acc, [re, to]) => acc.replace(re, to), text);
   return t
     .replace(FLAG, (all, name: string, sep: string, value: string) => (isCount(name, value) ? all : `${name}${sep}[secret]`))
-    .replace(ASSIGNED, (all, name: string, sep: string, value: string) => (isCount(name, value) ? all : `${name}${sep}[secret]`));
+    .replace(ASSIGNED, (all, name: string, sep: string, esc: string | undefined, dq: string | undefined, sq: string | undefined, bare: string | undefined) => {
+      if (bare !== undefined) return isCount(name, bare) ? all : `${name}${sep}[secret]`;
+      const v = (dq ?? sq)!;
+      return v ? `${name}${sep}${esc ?? ""}${dq !== undefined ? '"' : "'"}[secret]${/\\*$/.exec(v)![0]}` : all;
+    });
 }
 
 // A JSON line as a tree of tokens with their places in the text, keys in written order, a key given twice
@@ -140,7 +148,15 @@ function dupEdits(n: Node, out: [number, number, string][], state = { after: fal
 
 function scrubJson(body: string): string {
   const root = tree(body), out: [number, number, string][] = [];
-  if (anyDup(root)) dupEdits(root, out); else edits(root, body, undefined, out);
+  edits(root, body, undefined, out);
+  if (anyDup(root)) {
+    // a key given twice: both rule sets, and where both change one value, the one that takes it whole
+    const more: [number, number, string][] = [];
+    dupEdits(root, more);
+    const at = new Map(out.map((x) => [x[0], x]));
+    for (const x of more) if (!at.has(x[0]) || x[2] === SECRET) at.set(x[0], x);
+    out.splice(0, out.length, ...[...at.values()].sort((a, b) => a[0] - b[0]));
+  }
   let r = "", at = 0;
   for (const [s, e, to] of out) { r += body.slice(at, s) + to; at = e; }
   return r + body.slice(at);
