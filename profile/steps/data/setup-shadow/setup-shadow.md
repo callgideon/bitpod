@@ -13,7 +13,7 @@ settings: [traffic.capture.spool_bytes]
 ---
 ## Goal
 
-Every request the product sends its model is copied as it happens, with no change to the request and no wait added to it, and the copy is proven complete against an independent count.
+Every request the product sends its model is copied as it happens, with no change to the request and no wait added to it, and the copy is counted: on our gateway against the gateway's own count of requests served, which proves it complete; elsewhere against the sender's own count, which is not proof unless the provider's count is given.
 
 ## Ask the person
 
@@ -27,7 +27,7 @@ On our gateway:
 
 1. Check with `status` that the capture is running and that each day's lines held equal the gateway's count of requests served.
 2. Tell the person their traffic is copied in full and where they see the counts per hour.
-3. Call `step_close` once `status` shows the counts held for the days it asks.
+3. Call `step_close` once `status` shows lines held equal requests served on the run of full days in a row it asks for, with the old and the new capture both running.
 
 Elsewhere, when `status` offers this step (after a pull has finished, it comes once the first diagnosis is out):
 
@@ -39,7 +39,7 @@ Elsewhere, when `status` offers this step (after a pull has finished, it comes o
 
 ## Done when
 
-On our gateway, the days `status` asks for hold every request the gateway served. Elsewhere, one full day of lines held equals the sender's own count.
+On our gateway, lines held equal requests served on the run of full days in a row `status` asks for, with both captures running. Elsewhere, one full day of lines held equals the sender's own count; the page says "not proven" unless the provider's count is given.
 
 ## Never
 
