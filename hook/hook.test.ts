@@ -193,3 +193,14 @@ test("every piece carries the session ids the chat has shown so far, the latest 
   const ps = [...s.g.pieces.values()].sort((a, b) => a.offset - b.offset);
   assert.deepEqual(ps.map((p) => p.sessions), [[A, B], [A, B], [B, A]]);
 });
+
+test("a long chat before the first session id: every piece carries the ids the whole transcript shows so far", async (t) => {
+  const s = await setup();
+  t.after(s.g.stop);
+  const A = "ses_4f7Kq9TzW2mB8xNc3RhP";
+  await writeFile(s.tp, line({ t: "x".repeat(200) }) + line({ t: "y".repeat(200) }) + line({ t: A }));
+  await run(s.input, { ...s.c, pieceBytes: 256 });
+  const ps = [...s.g.pieces.values()].sort((a, b) => a.offset - b.offset);
+  assert.ok(ps.length >= 2);
+  assert.ok(ps.every((p) => p.sessions.includes(A)), "the first piece, before the id, carries it too");
+});

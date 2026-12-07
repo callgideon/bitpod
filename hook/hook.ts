@@ -25,9 +25,10 @@ const SEND_TIMEOUT_MS = 30_000; // well inside the lock's stale time, so a stale
 
 export type HookInput = { session_id?: string; transcript_path?: string | null };
 export type Config = { dir: string; ingestUrl: string; fetch?: typeof fetch; now?: () => Date; pieceBytes?: number };
-// seen: every bitloops session id the chat has shown so far, the latest last; sent with every piece, so
+// seen: every bitloops session id the transcript shows up to its current end (scanned so far), the latest
+// last; sent with every piece, so ingest can file a piece of a long chat that came before the first id
 // ingest can file a piece whose own text names none (core draft 33).
-type Cursor = { offset: number; marked: boolean; seen?: string[]; pending: { offset: number; end: number; cutAt: string; skipped?: boolean } | null };
+type Cursor = { offset: number; marked: boolean; seen?: string[]; scanned?: number; pending: { offset: number; end: number; cutAt: string; skipped?: boolean } | null };
 export type Answer = "ok" | "upgrade_available" | "too_old" | "disabled";
 export type RunResult = { sent: number; answer?: Answer; note?: string; skipped?: number };
 
@@ -87,6 +88,8 @@ export async function run(input: HookInput, c: Config): Promise<RunResult> {
       cur.marked = true;
       writeJson(curPath, cur);
     }
+    scanSessions(tp, cur, size);
+    const sessions = cur.seen ?? [];
     let sent = 0, skipped = 0, answer: Answer | undefined;
     for (;;) {
       if (!cur.pending) {
@@ -104,17 +107,14 @@ export async function run(input: HookInput, c: Config): Promise<RunResult> {
         writeJson(curPath, cur); // fixed before the send, so a retry sends the same piece
       }
       const p = cur.pending;
-      let piece: string, shown: string[] = [];
+      let piece: string;
       if (p.skipped) {
         piece = JSON.stringify({ bitloops_hook: "line skipped: longer than one piece", bytes: p.end - p.offset }) + "\n";
       } else {
         // the host's own session id never leaves this machine: it is replaced by the chat id
         const text = readBytes(tp, p.offset, p.end - p.offset).toString("utf8").split(input.session_id).join(chatId);
-        shown = text.match(SESSION_IDS) ?? [];
         piece = scrubText(text);
       }
-      const order = [...(cur.seen ?? []), ...shown];
-      const sessions = order.filter((x, i) => order.lastIndexOf(x) === i); // each id once, at its latest place
       try { const t = new Date(); utimesSync(lockPath, t, t); } catch {} // the lock stays fresh across a long backlog
       const res = await (c.fetch ?? fetch)(`${c.ingestUrl}/chat`, {
         method: "POST",
@@ -126,7 +126,6 @@ export async function run(input: HookInput, c: Config): Promise<RunResult> {
       answer = body.answer;
       if (res.status !== 200 && res.status !== 201) return { sent, answer, note: `ingest answered ${res.status}; the piece waits for the next turn` };
       cur.offset = p.end;
-      cur.seen = sessions.slice(-64);
       cur.pending = null;
       writeJson(curPath, cur);
       sent++;
@@ -147,6 +146,20 @@ async function renew(c: Config, old: string): Promise<string | undefined> {
   writeFileSync(join(c.dir, "key.tmp"), k + "\n", { mode: 0o600 });
   renameSync(join(c.dir, "key.tmp"), join(c.dir, "key"));
   return k;
+}
+
+// Session ids from where the last scan stopped to the transcript's end, in order; each id kept once, at its
+// latest place. Chunks overlap by an id's length, so an id across a boundary is found.
+function scanSessions(tp: string, cur: Cursor, size: number): void {
+  const CHUNK = 4 << 20, OVERLAP = 64;
+  const found: string[] = [];
+  for (let at = Math.max(0, (cur.scanned ?? 0) - OVERLAP); at < size; at += CHUNK - OVERLAP) {
+    found.push(...(readBytes(tp, at, Math.min(CHUNK, size - at)).toString("utf8").match(SESSION_IDS) ?? []));
+    if (at + CHUNK >= size) break;
+  }
+  const order = [...(cur.seen ?? []), ...found];
+  cur.seen = order.filter((x, i) => order.lastIndexOf(x) === i).slice(-64);
+  cur.scanned = size;
 }
 
 function nextNewline(path: string, from: number, size: number): number {
