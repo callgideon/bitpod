@@ -16,7 +16,7 @@
 // alone, a password in prose, -p<value>, a .pgpass line) cannot be found by a
 // pattern list.
 // ponytail: a fixed pattern list; extend it (and SCRUB_VERSION) as new secret shapes are seen.
-export const SCRUB_VERSION = "7";
+export const SCRUB_VERSION = "8";
 
 // The name's prefix is bounded and, where a name may start anywhere, begins only where a name can (AT),
 // so a long run of name characters is never rescanned from each position (the scrub stays linear).
@@ -47,25 +47,49 @@ const PATTERNS: [RegExp, string][] = [
 ];
 // --password value, --api-key 'quoted value'; never a count
 const FLAG = new RegExp(`(--${NAME})(\\s+)(?!-)("[^"\\n]*"|'[^'\\n]*'|[^\\s"'\\\\]+)`, "gi");
-// A quoted value runs to the next quote of its kind (at most 4 KiB, no backtracking, so the scrub stays
-// linear), or to the line's end if there is none (a cut-off line); its quotes and escapes are kept.
-// NAME=value, NAME: "value with spaces", {\"password\": \"...\"}, export TOKEN=\"...\", PASSWORD=ab,cd; never a count
-const ASSIGNED = new RegExp(`${AT}(${NAME})((?:${Q})?\\s*[:=]\\s*)(?:(\\\\*)(?:"([^"\\n]{0,4096})|'([^'\\n]{0,4096}))|((?!\\[[a-z ]+\\])[^\\s"'\\\\}]+))`, "gi");
+// NAME=value, NAME: "value with spaces", {\"password\": \"...\"}, export TOKEN=\"...\", PASSWORD=ab,cd; never a count.
+// The pattern finds only the name and the opening quote; the value is found by one forward scan (scrubAssigned).
+const ASSIGNED = new RegExp(`${AT}(${NAME})((?:${Q})?\\s*[:=]\\s*)(?:(\\\\*)(["'])|((?!\\[[a-z ]+\\])[^\\s"'\\\\}]+))`, "gi");
+
+// A quoted value ends at the first quote of its kind with exactly as many backslashes before it as its
+// opening quote had (an escaped quote inside it has more), or at the line's end (a cut-off line). Any
+// length. The scan resumes after each value, so every character is read about once: linear time.
+function scrubAssigned(t: string): string {
+  let out = "", at = 0;
+  ASSIGNED.lastIndex = 0;
+  for (let m: RegExpExecArray | null; (m = ASSIGNED.exec(t)); ) {
+    const [all, name, sep, esc, q, bare] = m as unknown as [string, string, string, string | undefined, string | undefined, string | undefined];
+    if (bare !== undefined) {
+      if (!isCount(name, bare)) { out += t.slice(at, m.index) + `${name}${sep}[secret]`; at = m.index + all.length; }
+      continue;
+    }
+    const n = esc!.length, from = m.index + all.length;
+    let i = from, stop = -1;
+    for (; i < t.length && t[i] !== "\n"; i++) {
+      if (t[i] !== q) continue;
+      let r = 0;
+      while (r < i - from && t[i - 1 - r] === "\\") r++;
+      if (r === n) { stop = i - n; break; }
+    }
+    if (stop < 0) stop = i;
+    if (stop > from) { out += t.slice(at, m.index) + `${name}${sep}${esc}${q}[secret]`; at = stop; }
+    ASSIGNED.lastIndex = Math.max(ASSIGNED.lastIndex, stop);
+  }
+  return out + t.slice(at);
+}
 
 export function scrub(text: string): string {
   const t = PATTERNS.reduce((acc, [re, to]) => acc.replace(re, to), text);
-  return t
-    .replace(FLAG, (all, name: string, sep: string, value: string) => (isCount(name, value) ? all : `${name}${sep}[secret]`))
-    .replace(ASSIGNED, (all, name: string, sep: string, esc: string | undefined, dq: string | undefined, sq: string | undefined, bare: string | undefined) => {
-      if (bare !== undefined) return isCount(name, bare) ? all : `${name}${sep}[secret]`;
-      const v = (dq ?? sq)!;
-      return v ? `${name}${sep}${esc ?? ""}${dq !== undefined ? '"' : "'"}[secret]${/\\*$/.exec(v)![0]}` : all;
-    });
+  return scrubAssigned(t.replace(FLAG, (all, name: string, sep: string, value: string) => (isCount(name, value) ? all : `${name}${sep}[secret]`)));
 }
 
 // A JSON line as a tree of tokens with their places in the text, keys in written order, a key given twice
 // kept twice: changes are made inside the original text, so every untouched byte (a big number, 1.0) stays.
 type Tok = { s: number; e: number };
+const MAX_DEPTH = 256;
+class TooDeep extends Error {}
+// A line nested deeper than this goes whole, as a placeholder: nothing of it is judged, so nothing leaks.
+const TOO_DEEP = JSON.stringify({ bitloops_scrub: "line dropped: nested too deep" });
 type Node =
   | (Tok & { t: "str"; v: string }) | (Tok & { t: "num" | "lit" })
   | { t: "arr"; items: Node[] } | { t: "obj"; pairs: [Tok & { v: string }, Node][]; dup: boolean };
@@ -74,7 +98,8 @@ const TOKEN = /\s*("(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false
 function tree(body: string): Node {
   let at = 0;
   const next = () => { TOKEN.lastIndex = at; const m = TOKEN.exec(body)!; at = TOKEN.lastIndex; return { s: at - m[1]!.length, e: at, x: m[1]! }; };
-  const value = (): Node => {
+  const value = (depth = 0): Node => {
+    if (depth > MAX_DEPTH) throw new TooDeep();
     const k = next();
     if (k.x === "{") {
       const pairs: [Tok & { v: string }, Node][] = [], seen = new Set<string>();
@@ -84,7 +109,7 @@ function tree(body: string): Node {
         const key = { s: c.s, e: c.e, v: JSON.parse(c.x) as string };
         dup ||= seen.has(key.v); seen.add(key.v);
         next(); // the colon
-        pairs.push([key, value()]);
+        pairs.push([key, value(depth + 1)]);
       }
       return { t: "obj", pairs, dup };
     }
@@ -94,7 +119,7 @@ function tree(body: string): Node {
         TOKEN.lastIndex = at; const peek = TOKEN.exec(body)![1];
         if (peek === "]") { next(); return { t: "arr", items }; }
         if (peek === ",") { next(); continue; }
-        items.push(value());
+        items.push(value(depth + 1));
       }
     }
     if (k.x.startsWith('"')) return { t: "str", s: k.s, e: k.e, v: JSON.parse(k.x) as string };
@@ -147,7 +172,9 @@ function dupEdits(n: Node, out: [number, number, string][], state = { after: fal
 }
 
 function scrubJson(body: string): string {
-  const root = tree(body), out: [number, number, string][] = [];
+  let root: Node;
+  try { root = tree(body); } catch (e) { if (e instanceof TooDeep) return TOO_DEEP; throw e; }
+  const out: [number, number, string][] = [];
   edits(root, body, undefined, out);
   if (anyDup(root)) {
     // a key given twice: both rule sets, and where both change one value, the one that takes it whole

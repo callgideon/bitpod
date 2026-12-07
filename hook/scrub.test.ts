@@ -154,3 +154,15 @@ test("a key given twice: the name-and-value rule and the inner JSON still apply"
 test("a cut-off line scrubbed as text: a quoted value with no closing quote goes to the line's end", () => {
   assert.ok(!scrubText('{"ok":1}\n{"password":"Xq7pw2').includes("Xq7pw2"));
 });
+
+test("scrub 8: a quoted value of any length goes whole; an escaped quote inside it does not end it; deep nesting is dropped", () => {
+  const long = "a".repeat(5000) + "Xq7tail";
+  assert.ok(!scrub(`PASSWORD="${long}" next`).includes("Xq7tail"));
+  assert.equal(scrub(`PASSWORD="${long}" next`), 'PASSWORD="[secret]" next');
+  assert.equal(scrub('password="ab\\"Xq7cd" next'), 'password="[secret]" next');
+  assert.equal(scrub('{\\"password\\": \\"ab\\\\\\"Xq7cd\\"} next'), '{\\"password\\": \\"[secret]\\"} next');
+  const deep = "[".repeat(5000) + '{"password":"Xq7deep"}' + "]".repeat(5000);
+  const out = scrubLine(deep);
+  assert.ok(!out.includes("Xq7deep"));
+  JSON.parse(out);
+});
