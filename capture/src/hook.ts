@@ -1,12 +1,12 @@
 // The proxy hook and the snippet: the capture for a product that calls its model directly or through its own
-// proxy. One pinned package. It hands each finished call to the sender, which spools it on the product's own
-// disk and ships it.
+// proxy. One pinned package. It turns each finished call into the fields of the `request` line it can read off
+// the call (FORMATS.md names) and hands them to the sender. The sender alone completes the line: `prompt_id`,
+// `tools_id`, `event_id` when the provider gave none, and `flags` for each missing required field, so a line
+// gets the same ids however it was captured.
 //
 // Fails open, always: nothing here runs before the reply has gone back to the caller, nothing here throws
 // into the caller, and a failure only counts.
-import { createHash } from "node:crypto";
-
-/** The sender as the hook sees it: `Sender.capture`, which never throws or waits on the network. */
+/** The sender as the hook sees it: `Sender.capture` (`sender/`), which completes the line, never throws and never waits on the network. */
 export interface Spool {
   capture(line: Record<string, unknown>): void;
 }
@@ -19,6 +19,8 @@ export type Exchange = {
   url: string;
   /** The request body as sent. */
   request: string;
+  /** True when the body could not be read as text (a stream or a form); `request_body` is then left out and flagged. */
+  request_unread?: boolean;
   status?: number;
   /** The reply body as received, or the error when there was no reply. */
   reply?: string;
@@ -30,16 +32,6 @@ export type Exchange = {
 };
 
 export type HookCounts = { captured: number; failed: number };
-
-const sha = (s: string) => createHash("sha256").update(s).digest("hex");
-
-/** JSON with keys in a fixed order, so the same tool definitions always hash the same. */
-function canonical(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
-  if (v && typeof v === "object")
-    return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as any)[k])}`).join(",")}}`;
-  return JSON.stringify(v) ?? "null";
-}
 
 const tryJson = (s?: string): any => { try { return s ? JSON.parse(s) : undefined; } catch { return undefined; } };
 
@@ -60,22 +52,22 @@ function fromStream(reply: string): { id?: string; usage?: any; finish_reason?: 
 }
 
 /**
- * The `request` line for one exchange (FORMATS.md). The reply is kept whole as received;
- * fields the body does not give are left out, and `flags` names the required ones missing; a line is never refused.
+ * The fields of the `request` line one exchange gives (FORMATS.md). The body as sent goes in `request_body`; the
+ * reply in `reply` (a streamed reply as its raw stream text), or the error in `error`, never both, so a failed
+ * call is told from a reply. Bodies that are JSON are kept as JSON. Fields the call does not give are left out.
  */
 export function requestLine(x: Exchange): Record<string, unknown> {
-  const req = tryJson(x.request) ?? {};
-  const body = tryJson(x.reply);
+  const req = tryJson(x.request);
+  const body = x.reply != null ? tryJson(x.reply) : undefined;
   const s = body ?? (x.reply ? fromStream(x.reply) : {});
   const usage = s.usage ?? {};
-  const system = (req.messages ?? []).filter((m: any) => m?.role === "system" || m?.role === "developer");
   const line: Record<string, unknown> = {
     ...(s.id ? { event_id: String(s.id) } : {}), // the provider's response id; else the sender makes one
     ...x.meta,
-    model: s.model ?? req.model,
-    request: x.request,
-    reply: x.reply ?? x.error ?? null,
-    http_status: x.status ?? null,
+    model: s.model ?? req?.model,
+    ...(x.request_unread ? { flags: ["unread:request_body"] } : { request_body: req ?? x.request }),
+    ...(x.error != null ? { error: x.error } : { reply: body ?? x.reply }),
+    http_status: x.status,
     requested_at: new Date(x.started_at).toISOString(),
     replied_at: new Date(x.ended_at).toISOString(),
     tokens_in: usage.prompt_tokens ?? usage.input_tokens,
@@ -84,11 +76,7 @@ export function requestLine(x: Exchange): Record<string, unknown> {
     tokens_cache_write: usage.cache_creation_input_tokens,
     finish_reason: s.finish_reason ?? body?.choices?.[0]?.finish_reason ?? body?.stop_reason,
     first_token_ms: x.first_byte_at != null ? x.first_byte_at - x.started_at : undefined,
-    prompt_id: system.length ? sha(canonical(system.map((m: any) => m.content))) : undefined,
-    tools_id: req.tools ? sha(canonical(req.tools)) : undefined,
   };
-  const flags = ["end_user_id", "conversation_id"].filter((k) => line[k] == null).map((k) => `missing:${k}`);
-  if (flags.length) line.flags = flags;
   for (const k of Object.keys(line)) if (line[k] === undefined) delete line[k];
   return line;
 }

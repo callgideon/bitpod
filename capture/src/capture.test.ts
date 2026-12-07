@@ -46,11 +46,14 @@ test("the snippet never slows the customer's request: it resolves at the provide
   assert.match(text, /\[DONE\]/);
   await until(() => lines.length > 0);
   const l = lines[0];
-  assert.equal(l.reply, text);
-  assert.equal(l.request, BODY);
+  assert.equal(l.reply, text); // a stream is kept as its raw text
+  assert.deepEqual(l.request_body, JSON.parse(BODY));
+  assert.equal("error" in l, false);
   assert.deepEqual([l.event_id, l.model, l.tokens_in, l.tokens_out, l.finish_reason, l.http_status], ["resp_2", "m-1", 5, 2, "stop", 200]);
   assert.ok((l.first_token_ms as number) >= 100);
   assert.deepEqual([l.conversation_id, l.end_user_id, l.flags], ["c1", "u1", undefined]);
+  // the sender completes the line: the hook makes no prompt_id, tools_id or missing-field flags of its own
+  assert.equal("prompt_id" in l || "tools_id" in l, false);
 });
 
 test("the snippet never fails the customer's request: a spool that throws changes nothing", async () => {
@@ -69,13 +72,27 @@ test("the snippet never fails the customer's request: a spool that throws change
   assert.equal(counts.failed, 2);
 });
 
-test("a provider's error reaches the caller as it was, and is captured", async () => {
+test("a provider's error reaches the caller at once, as it was; the capture runs after, as an error", async () => {
   const { lines, spool } = collector();
   const err = new TypeError("fetch failed");
   const wrapped = wrapFetch(async () => { throw err; }, { spool });
   await assert.rejects(wrapped(`${base}/json`, { method: "POST", body: BODY }), (e) => e === err);
-  assert.equal(lines[0].reply, "fetch failed");
-  assert.equal(lines[0].http_status, null);
+  assert.equal(lines.length, 0, "nothing was written before the caller had its error");
+  await until(() => lines.length > 0);
+  assert.equal(lines[0].error, "fetch failed");
+  assert.equal("reply" in lines[0] || "http_status" in lines[0], false);
+});
+
+test("a byte body is read; a stream body is flagged, never captured as empty; a Request's body is read on the side", async () => {
+  const { lines, spool } = collector();
+  const wrapped = wrapFetch(fetch, { spool });
+  await (await wrapped(`${base}/json`, { method: "POST", body: new TextEncoder().encode(BODY) })).text();
+  await (await wrapped(`${base}/json`, { method: "POST", body: new Blob([BODY]) })).text();
+  await (await wrapped(new Request(`${base}/json`, { method: "POST", body: BODY }))).text();
+  await until(() => lines.length === 3);
+  assert.deepEqual(lines[0].request_body, JSON.parse(BODY));
+  assert.deepEqual([lines[1].request_body, lines[1].flags], [undefined, ["unread:request_body"]]);
+  assert.deepEqual(lines[2].request_body, JSON.parse(BODY));
 });
 
 test("calls that do not match are passed through and not captured", async () => {
@@ -86,16 +103,15 @@ test("calls that do not match are passed through and not captured", async () => 
   assert.equal(lines.length, 0);
 });
 
-test("the proxy hook: the request line, hashes made at capture, missing ids flagged", () => {
+test("the proxy hook: the fields the call gives, in FORMATS.md names; reply and error never both", () => {
   const { lines, spool } = collector();
   const reply = JSON.stringify({ id: "r", choices: [{ finish_reason: "length" }], usage: { input_tokens: 3, output_tokens: 4 } });
   captureExchange(spool, { url: "/v1/chat", request: BODY, status: 200, reply, started_at: 0, first_byte_at: 40, ended_at: 90 });
   const l = lines[0];
-  assert.deepEqual([l.event_id, l.tokens_in, l.tokens_out, l.finish_reason, l.first_token_ms], ["r", 3, 4, "length", 40]);
-  assert.deepEqual(l.flags, ["missing:end_user_id", "missing:conversation_id"]);
-  // the same tools in another key order give the same tools_id
-  const other = requestLine({ url: "", request: BODY.replace('{"b":1,"a":2}', '{"a":2,"b":1}'), started_at: 0, ended_at: 1 });
-  assert.equal(other.tools_id, l.tools_id);
-  assert.equal(other.prompt_id, l.prompt_id);
+  assert.deepEqual([l.event_id, l.tokens_in, l.tokens_out, l.finish_reason, l.first_token_ms, l.http_status], ["r", 3, 4, "length", 40, 200]);
+  assert.deepEqual(l.reply, JSON.parse(reply));
+  assert.equal(l.model, "m-1");
+  const failed = requestLine({ url: "", request: BODY, error: "timeout", started_at: 0, ended_at: 1 });
+  assert.deepEqual([failed.error, "reply" in failed], ["timeout", false]);
   assert.doesNotThrow(() => captureExchange({ capture: () => { throw new Error("x"); } }, { url: "", request: "", started_at: 0, ended_at: 0 }));
 });
