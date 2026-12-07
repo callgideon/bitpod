@@ -13,13 +13,15 @@ type Piece = { chat_id: string; offset: number; end: number; cut_at: string; ses
 // A stub ingest: keeps each (chat id, offset) once; can be down, can answer a word, can ask for renewal.
 async function ingest() {
   const pieces = new Map<string, Piece>();
-  const st = { down: false, answer: "ok", renew: false, renewed: 0 };
+  const st = { down: false, answer: "ok", renew: false, renewed: 0, noOrg: new Set<string>() };
   const srv = createServer(async (req, res) => {
     let raw = "";
     for await (const c of req) raw += c;
     if (st.down) { res.writeHead(503).end(); return; }
     if (req.url === "/key/renew") { st.renewed++; res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ key: "bl_test_k2_newsecret" })); return; }
     const p = JSON.parse(raw) as Piece;
+    // core draft 33: the latest session has no org yet: nothing is stored, 202
+    if (st.noOrg.has(p.sessions.at(-1)!)) { res.writeHead(202, { "content-type": "application/json" }).end(JSON.stringify({ answer: "ok", written: false })); return; }
     const k = `${p.chat_id}:${p.offset}`;
     const held = pieces.has(k);
     if (!held) pieces.set(k, p);
@@ -203,4 +205,22 @@ test("a long chat before the first session id: every piece carries the ids the w
   const ps = [...s.g.pieces.values()].sort((a, b) => a.offset - b.offset);
   assert.ok(ps.length >= 2);
   assert.ok(ps.every((p) => p.sessions.includes(A)), "the first piece, before the id, carries it too");
+});
+
+test("a 202 keeps the cursor: the piece waits under A, then lands once B appears, with both ids", async (t) => {
+  const s = await setup();
+  t.after(s.g.stop);
+  const A = "ses_4f7Kq9TzW2mB8xNc3RhP", B = "ses_9zZ8yY7xX6wW5vV4uU3t";
+  s.g.st.noOrg.add(A);
+  await writeFile(s.tp, line({ t: A }));
+  const r = await run(s.input, s.c);
+  assert.equal(r.sent, 0);
+  assert.match(r.note ?? "", /202/);
+  assert.equal(s.g.pieces.size, 0);
+  await appendFile(s.tp, line({ t: B }));
+  await run(s.input, s.c);
+  const ps = [...s.g.pieces.values()].sort((a, b) => a.offset - b.offset);
+  assert.deepEqual(ps.map((p) => p.sessions), [[A, B], [A, B]], "the held piece, from offset 0, then the next, both under B");
+  assert.equal(ps[0]!.offset, 0);
+  assert.ok(gapFree(ps));
 });
