@@ -10,20 +10,24 @@ import { closeSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmd
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { scrub } from "./scrub.ts";
+import { SCRUB_VERSION, scrubLine } from "./scrub.ts";
 
 export const PROTOCOL = "2026-12-07"; // the hook's protocol date, sent with every upload
 export const CAN = ["chat_piece", "renew"]; // what this hook can do
-const SESSION_ID = /\bses_[A-Za-z0-9]{6,64}\b/;
+export const HOOK_VERSION = "0.2.0"; // sent with every upload; the chat line keeps it
+// A bitloops session id as the router mints it: ses_ and 16 to 40 letters and
+// digits, at least one a digit, so words such as ses_configuration never match.
+const SESSION_ID = /\bses_(?=[A-Za-z]*[0-9])[A-Za-z0-9]{16,40}\b/;
 const SESSION_IDS = new RegExp(SESSION_ID.source, "g");
 const PIECE_BYTES = 4 << 20; // most bytes in one piece; a longer backlog goes as several
 const LOCK_STALE_MS = 120_000;
+const SEND_TIMEOUT_MS = 30_000; // well inside the lock's stale time, so a stale lock never meets a send in flight
 
 export type HookInput = { session_id?: string; transcript_path?: string | null };
-export type Config = { dir: string; ingestUrl: string; fetch?: typeof fetch; now?: () => Date };
-type Cursor = { offset: number; marked: boolean; pending: { offset: number; end: number; cutAt: string } | null };
+export type Config = { dir: string; ingestUrl: string; fetch?: typeof fetch; now?: () => Date; pieceBytes?: number };
+type Cursor = { offset: number; marked: boolean; pending: { offset: number; end: number; cutAt: string; skipped?: boolean } | null };
 export type Answer = "ok" | "upgrade_available" | "too_old" | "disabled";
-export type RunResult = { sent: number; answer?: Answer; note?: string };
+export type RunResult = { sent: number; answer?: Answer; note?: string; skipped?: number };
 
 const readJson = <T>(p: string, d: T): T => { try { return JSON.parse(readFileSync(p, "utf8")) as T; } catch { return d; } };
 function writeJson(p: string, v: unknown): void {
@@ -64,7 +68,7 @@ function lock(p: string): (() => void) | null {
 export async function run(input: HookInput, c: Config): Promise<RunResult> {
   const tp = input.transcript_path;
   if (!tp || !input.session_id) return { sent: 0, note: "no transcript path" };
-  const key = readFileSync(join(c.dir, "key"), "utf8").trim();
+  let key = readFileSync(join(c.dir, "key"), "utf8").trim();
   mkdirSync(join(c.dir, "cursors"), { recursive: true, mode: 0o700 });
   const chatId = hmac(salt(c.dir), `chat:${input.session_id}`).slice(0, 40);
   const curPath = join(c.dir, "cursors", `${chatId}.json`);
@@ -73,28 +77,45 @@ export async function run(input: HookInput, c: Config): Promise<RunResult> {
   try {
     const cur = readJson<Cursor>(curPath, { offset: 0, marked: false, pending: null });
     const size = statSync(tp).size;
+    if (size < cur.offset) return { sent: 0, note: "the transcript is shorter than what was sent; nothing more goes for this chat" };
     if (!cur.marked) {
       // Only a chat that shows a bitloops session id is sent; the whole chat then goes, from its start.
       if (!SESSION_ID.test(readBytes(tp, 0, Math.min(size, 64 << 20)).toString("utf8"))) return { sent: 0, note: "not a bitloops chat" };
       cur.marked = true;
       writeJson(curPath, cur);
     }
-    let sent = 0, answer: Answer | undefined;
+    let sent = 0, skipped = 0, answer: Answer | undefined;
     for (;;) {
       if (!cur.pending) {
-        const raw = readBytes(tp, cur.offset, Math.min(size - cur.offset, PIECE_BYTES));
-        const end = raw.lastIndexOf(0x0a) + 1; // whole lines only
+        const raw = readBytes(tp, cur.offset, Math.min(size - cur.offset, c.pieceBytes ?? PIECE_BYTES));
+        let end = raw.lastIndexOf(0x0a) + 1, skip = false; // whole lines only
+        if (end <= 0 && raw.length === (c.pieceBytes ?? PIECE_BYTES)) {
+          // one line longer than a piece: it goes as a counted placeholder, so offsets stay gap-free
+          const nl = nextNewline(tp, cur.offset + raw.length, size);
+          if (nl < 0) break; // the line is still being written
+          end = nl + 1 - cur.offset;
+          skip = true;
+        }
         if (end <= 0) break;
-        cur.pending = { offset: cur.offset, end: cur.offset + end, cutAt: (c.now?.() ?? new Date()).toISOString() };
+        cur.pending = { offset: cur.offset, end: cur.offset + end, cutAt: (c.now?.() ?? new Date()).toISOString(), ...(skip ? { skipped: true } : {}) };
         writeJson(curPath, cur); // fixed before the send, so a retry sends the same piece
       }
       const p = cur.pending;
-      const text = readBytes(tp, p.offset, p.end - p.offset).toString("utf8");
-      const sessions = [...new Set(text.match(SESSION_IDS) ?? [])];
+      let piece: string, sessions: string[];
+      if (p.skipped) {
+        piece = JSON.stringify({ bitloops_hook: "line skipped: longer than one piece", bytes: p.end - p.offset }) + "\n";
+        sessions = [];
+      } else {
+        // the host's own session id never leaves this machine: it is replaced by the chat id
+        const text = readBytes(tp, p.offset, p.end - p.offset).toString("utf8").split(input.session_id).join(chatId);
+        sessions = [...new Set(text.match(SESSION_IDS) ?? [])];
+        piece = text.split(/(?<=\n)/).map(scrubLine).join("");
+      }
       const res = await (c.fetch ?? fetch)(`${c.ingestUrl}/chat`, {
         method: "POST",
         headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-        body: JSON.stringify({ protocol: PROTOCOL, can: CAN, chat_id: chatId, offset: p.offset, end: p.end, cut_at: p.cutAt, sessions, piece: scrub(text) }),
+        body: JSON.stringify({ protocol: PROTOCOL, version: HOOK_VERSION, scrub: SCRUB_VERSION, can: CAN, chat_id: chatId, offset: p.offset, end: p.end, cut_at: p.cutAt, sessions, piece }),
+        signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       });
       const body = (await res.json().catch(() => ({}))) as { answer?: Answer; renew?: boolean };
       answer = body.answer;
@@ -103,21 +124,31 @@ export async function run(input: HookInput, c: Config): Promise<RunResult> {
       cur.pending = null;
       writeJson(curPath, cur);
       sent++;
-      if (body.renew) await renew(c, key);
+      if (p.skipped) skipped++;
+      if (body.renew) key = (await renew(c, key)) ?? key;
       if (answer === "too_old" || answer === "disabled") break;
     }
-    return { sent, answer };
+    return { sent, answer, ...(skipped ? { skipped, note: `${skipped} line(s) longer than a piece went as placeholders` } : {}) };
   } finally { unlock(); }
 }
 
 // Key renewal: when ingest says the key is near its end, ask for a new one with
 // the old, and swap the file in one step so a run never reads half a key.
-async function renew(c: Config, old: string): Promise<void> {
+async function renew(c: Config, old: string): Promise<string | undefined> {
   const res = await (c.fetch ?? fetch)(`${c.ingestUrl}/key/renew`, { method: "POST", headers: { authorization: `Bearer ${old}` } }).catch(() => null);
   const k = res?.ok ? ((await res.json().catch(() => ({}))) as { key?: string }).key : undefined;
   if (!k || !/^bl_[A-Za-z0-9]+_[A-Za-z0-9]+_[A-Za-z0-9]+$/.test(k)) return; // try again next turn
   writeFileSync(join(c.dir, "key.tmp"), k + "\n", { mode: 0o600 });
   renameSync(join(c.dir, "key.tmp"), join(c.dir, "key"));
+  return k;
+}
+
+function nextNewline(path: string, from: number, size: number): number {
+  for (let at = from; at < size; at += 1 << 20) {
+    const i = readBytes(path, at, Math.min(1 << 20, size - at)).indexOf(0x0a);
+    if (i >= 0) return at + i;
+  }
+  return -1;
 }
 
 const LINES: Record<Answer, string> = {
@@ -138,6 +169,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!ingestUrl) throw new Error(`no ingest address in ${join(dir, "config.json")}`);
     const r = await run(JSON.parse(raw || "{}") as HookInput, { dir, ingestUrl });
     if (r.answer && LINES[r.answer]) console.error(LINES[r.answer]);
+    if (r.skipped) console.error(`bitloops: ${r.note}`);
   } catch (e) {
     console.error(`bitloops hook: ${(e as Error).message}`);
   }

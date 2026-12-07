@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { run, type Config } from "./hook.ts";
+import { scrub, scrubLine } from "./scrub.ts";
 
 type Piece = { chat_id: string; offset: number; end: number; cut_at: string; sessions: string[]; piece: string; protocol: string };
 
@@ -58,7 +59,7 @@ test("a chat with no bitloops session id is never sent", async (t) => {
 test("each turn sends the new piece; offsets gap-free; half a line waits", async (t) => {
   const s = await setup();
   t.after(s.g.stop);
-  await writeFile(s.tp, line({ text: "hello" }) + line({ tool: "status", result: "session ses_abc12345" }));
+  await writeFile(s.tp, line({ text: "hello" }) + line({ tool: "status", result: "session ses_4f7Kq9TzW2mB8xNc3RhP" }));
   assert.equal((await run(s.input, s.c)).sent, 1);
   await appendFile(s.tp, line({ text: "turn two" }) + '{"text":"half');
   assert.equal((await run(s.input, s.c)).sent, 1);
@@ -69,14 +70,14 @@ test("each turn sends the new piece; offsets gap-free; half a line waits", async
   assert.equal(ps.length, 3);
   assert.ok(gapFree(ps));
   assert.equal(ps.map((p) => p.piece).join(""), await readFile(s.tp, "utf8"), "the pieces join to the chat");
-  assert.deepEqual(ps[0]!.sessions, ["ses_abc12345"]);
+  assert.deepEqual(ps[0]!.sessions, ["ses_4f7Kq9TzW2mB8xNc3RhP"]);
   assert.ok(!ps[0]!.chat_id.includes("host-session"), "the host's session id never leaves the machine");
 });
 
 test("ingest down: the piece waits and is resent with the same offset and cut time; lands once", async (t) => {
   const s = await setup();
   t.after(s.g.stop);
-  await writeFile(s.tp, line({ result: "ses_abc12345" }));
+  await writeFile(s.tp, line({ result: "ses_4f7Kq9TzW2mB8xNc3RhP" }));
   s.g.st.down = true;
   const r = await run(s.input, s.c);
   assert.equal(r.sent, 0);
@@ -86,13 +87,13 @@ test("ingest down: the piece waits and is resent with the same offset and cut ti
   assert.equal((await run(s.input, s.c)).sent, 2, "the waiting piece, then the new one");
   const ps = [...s.g.pieces.values()];
   assert.ok(gapFree(ps));
-  assert.equal(ps[0]!.end, Buffer.byteLength(line({ result: "ses_abc12345" })), "the waiting piece kept its bounds");
+  assert.equal(ps[0]!.end, Buffer.byteLength(line({ result: "ses_4f7Kq9TzW2mB8xNc3RhP" })), "the waiting piece kept its bounds");
 });
 
 test("secrets are scrubbed on this machine; offsets count the original bytes", async (t) => {
   const s = await setup();
   t.after(s.g.stop);
-  const text = line({ result: "ses_abc12345", cmd: "psql postgres://app:hunter2pass@db/x" });
+  const text = line({ result: "ses_4f7Kq9TzW2mB8xNc3RhP", cmd: "psql postgres://app:hunter2pass@db/x" });
   await writeFile(s.tp, text);
   await run(s.input, s.c);
   const [p] = [...s.g.pieces.values()];
@@ -103,7 +104,7 @@ test("secrets are scrubbed on this machine; offsets count the original bytes", a
 test("a second run of the same chat waits for the first", async (t) => {
   const s = await setup();
   t.after(s.g.stop);
-  await writeFile(s.tp, line({ result: "ses_abc12345" }));
+  await writeFile(s.tp, line({ result: "ses_4f7Kq9TzW2mB8xNc3RhP" }));
   const [a, b] = await Promise.all([run(s.input, s.c), run(s.input, s.c)]);
   assert.equal(a.sent + b.sent, 1);
   assert.equal(s.g.pieces.size, 1);
@@ -112,7 +113,7 @@ test("a second run of the same chat waits for the first", async (t) => {
 test("renewal swaps the key file; too_old stops sending", async (t) => {
   const s = await setup();
   t.after(s.g.stop);
-  await writeFile(s.tp, line({ result: "ses_abc12345" }));
+  await writeFile(s.tp, line({ result: "ses_4f7Kq9TzW2mB8xNc3RhP" }));
   s.g.st.renew = true;
   await run(s.input, s.c);
   assert.equal((await readFile(join(s.dir, "key"), "utf8")).trim(), "bl_test_k2_newsecret");
@@ -131,4 +132,96 @@ test("as the host runs it: bad input never fails the turn", async () => {
     const r = spawnSync(process.execPath, [hook], { input, env: { ...process.env, BITLOOPS_DIR: dir, BITLOOPS_INGEST: "http://127.0.0.1:1" } });
     assert.equal(r.status, 0, r.stderr.toString());
   }
+});
+
+// Every shape is made up. Each must go, plain and inside a JSON transcript line.
+const SECRETS: Record<string, string> = {
+  openai: "sk-proj-Abc123def456ghi789jkl012",
+  stripe: "sk_live_51Habcdefghijklmnop",
+  google: "AIzaSyA1b2c3d4e5f6g7h8i9j0kLmNoPqRsTuVw",
+  hf: "hf_AbCdEfGhIjKlMnOpQrStUvWx",
+  github_pat: "github_pat_11ABCDEFG0abcdefghij_klmnopqrstuvwxyz",
+  ghp: "ghp_abcdefghijklmnopqrstuvwxyz0123",
+  gitlab: "glpat-abcdefghij0123456789",
+  slack: "xoxb-1234567890-abcdefghij",
+  bitloops: "bl_prod_k7_s3cr3tv4lu3",
+  aws_id: "AKIAABCDEFGHIJKLMNOP",
+  jwt: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NSJ9.abcdefghijklmnop",
+};
+const ASSIGNED: Record<string, [string, string]> = {
+  bearer: ["Authorization: Bearer abcdefghijklmnop1234", "abcdefghijklmnop1234"],
+  basic: ["Authorization: Basic dXNlcjpwYXNzd29yZDEyMw==", "dXNlcjpwYXNzd29yZDEyMw"],
+  aws_secret: ["aws_secret_access_key = wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY", "wJalrXUtnFEMIK7MDENG"],
+  db_password: ["DB_PASSWORD=hunter2hunter2", "hunter2hunter2"],
+  client_secret: ["CLIENT_SECRET=cs_abcdef123456", "cs_abcdef123456"],
+  auth_token: ["AUTH_TOKEN=at_abcdef123456", "at_abcdef123456"],
+  token: ["TOKEN=tk_abcdef123456", "tk_abcdef123456"],
+  spaced: ['password: "correct horse battery"', "correct horse"],
+  pg_url: ["postgres://app:pgpass9876@db.local/x", "pgpass9876"],
+  redis_url: ["redis://:redispass42@cache:6379", "redispass42"],
+  pem: ["-----BEGIN RSA PRIVATE KEY-----\nMIIEabcdef\n-----END RSA PRIVATE KEY-----", "MIIEabcdef"],
+  pem_cut: ["-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk", "b3BlbnNzaC1rZXk"],
+  pgp: ["-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBGabc\n-----END PGP PRIVATE KEY BLOCK-----", "lQOYBGabc"],
+};
+
+test("scrub: each secret shape goes, plain, inside a JSON line, after an escaped newline, and as a named value", () => {
+  const cases: [string, string, string][] = [
+    ...Object.entries(SECRETS).map(([n, v]) => [n, v, v] as [string, string, string]),
+    ...Object.entries(ASSIGNED).map(([n, [text, leak]]) => [n, text, leak] as [string, string, string]),
+  ];
+  for (const [name, text, leak] of cases) {
+    assert.ok(!scrub(text).includes(leak), `${name}: plain`);
+    for (const l of [line({ type: "tool_result", content: text }), line({ content: `ls\n${text}\nok` }), line({ message: { content: [{ type: "text", text: `see ${text}` }] } })])
+      assert.ok(!scrubLine(l).includes(leak), `${name}: in ${l}`);
+  }
+  assert.equal(scrubLine(line({ password: "a b c d" })), line({ password: "[secret]" }), "a value under a secret's name goes whole");
+  assert.equal(scrubLine("not json sk-proj-Abc123def456ghi789jkl012\n"), "not json [api key]\n");
+  assert.equal(scrubLine(line({ text: "nothing here", n: 3 })), line({ text: "nothing here", n: 3 }), "clean lines are unchanged");
+});
+
+test("the host's raw session id never leaves the machine; the chat id goes in its place", async (t) => {
+  const s = await setup();
+  t.after(s.g.stop);
+  await writeFile(s.tp, line({ sessionId: s.input.session_id, cwd: `/tmp/${s.input.session_id}.jsonl`, text: "ses_4f7Kq9TzW2mB8xNc3RhP" }));
+  await run(s.input, s.c);
+  const [p] = [...s.g.pieces.values()];
+  assert.ok(!p!.piece.includes(s.input.session_id));
+  assert.ok(p!.piece.includes(p!.chat_id));
+});
+
+test("a word like ses_configuration is not a session id: the chat is not sent", async (t) => {
+  const s = await setup();
+  t.after(s.g.stop);
+  await writeFile(s.tp, line({ text: "see ses_configuration and ses_client" }));
+  assert.equal((await run(s.input, s.c)).note, "not a bitloops chat");
+});
+
+test("a line longer than a piece goes as a counted placeholder; later lines still go; offsets gap-free", async (t) => {
+  const s = await setup();
+  t.after(s.g.stop);
+  const long = line({ text: "x".repeat(300) });
+  await writeFile(s.tp, line({ t: "ses_4f7Kq9TzW2mB8xNc3RhP" }) + long + line({ t: "after" }));
+  const r = await run(s.input, { ...s.c, pieceBytes: 128 });
+  assert.equal(r.skipped, 1);
+  const ps = [...s.g.pieces.values()];
+  assert.ok(gapFree(ps));
+  assert.ok(ps.some((p) => p.piece.includes("line skipped")) && ps.some((p) => p.piece.includes("after")));
+});
+
+test("every upload carries the hook and scrub versions; a renewed key is used at once; a shrunk transcript is a note", async (t) => {
+  const s = await setup();
+  t.after(s.g.stop);
+  const auth: string[] = [];
+  const f: typeof fetch = (u, init) => { auth.push(String((init?.headers as Record<string, string>)?.authorization)); return fetch(u, init); };
+  s.g.st.renew = true;
+  await writeFile(s.tp, line({ t: "ses_4f7Kq9TzW2mB8xNc3RhP" }));
+  await run(s.input, { ...s.c, fetch: f });
+  s.g.st.renew = false;
+  await appendFile(s.tp, line({ t: "two" }));
+  await run(s.input, { ...s.c, fetch: f });
+  const ps = [...s.g.pieces.values()] as (Piece & { version?: string; scrub?: string })[];
+  assert.ok(ps.every((p) => p.version && p.scrub === "2"));
+  assert.equal(auth.at(-1), "Bearer bl_test_k2_newsecret");
+  await writeFile(s.tp, "");
+  assert.match((await run(s.input, s.c)).note ?? "", /shorter/);
 });
