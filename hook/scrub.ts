@@ -14,13 +14,16 @@
 // alone, a password in prose, -p<value>, a .pgpass line) cannot be found by a
 // pattern list.
 // ponytail: a fixed pattern list; extend it (and SCRUB_VERSION) as new secret shapes are seen.
-export const SCRUB_VERSION = "5";
+export const SCRUB_VERSION = "6";
 
-const NAME = String.raw`[A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|auth|authorization)s?`;
+// The name's prefix is bounded and, where a name may start anywhere, begins only where a name can (AT),
+// so a long run of name characters is never rescanned from each position (the scrub stays linear).
+const NAME = String.raw`[A-Za-z0-9_.-]{0,48}?(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|auth|authorization)s?`;
 const SECRET_NAME = new RegExp(`^${NAME}$`, "i");
 // A count, not a secret: a number under a name ending in "tokens" (max_tokens=4096, "input_tokens": 532).
 const isCount = (name: string, value: string) => /tokens$/i.test(name) && /^\d+$/.test(value);
-const Q = String.raw`\\*["']`; // a quote, escaped any number of levels
+const Q = String.raw`\\*["']`;
+const AT = String.raw`(?<![A-Za-z0-9_.-])`; // a quote, escaped any number of levels
 
 const PATTERNS: [RegExp, string][] = [
   // private keys, PEM or PGP, also when cut off before the END line
@@ -38,12 +41,12 @@ const PATTERNS: [RegExp, string][] = [
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "[jwt]"],
   [/\b(Bearer|Basic|Token)\s+[A-Za-z0-9._~+/-]{12,}=*/gi, "$1 [token]"],
   // a password in a connection string, with or without a user (redis://:pw@host)
-  [/\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@"']*:)[^\s@"'/]+@/gi, "$1[password]@"],
+  [/(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@"']*:)[^\s@"'/]+@/gi, "$1[password]@"],
 ];
 // --password value, --api-key 'quoted value'; never a count
 const FLAG = new RegExp(`(--${NAME})(\\s+)(?!-)("[^"\\n]*"|'[^'\\n]*'|[^\\s"'\\\\]+)`, "gi");
 // NAME=value, NAME: "value with spaces", {\"password\": \"...\"}, export TOKEN=\"...\", PASSWORD=ab,cd; never a count
-const ASSIGNED = new RegExp(`\\b(${NAME})((?:${Q})?\\s*[:=]\\s*)((\\\\*)(["'])[^\\n]*?\\4\\5|(?!\\[)[^\\s"'\\\\}]+)`, "gi");
+const ASSIGNED = new RegExp(`${AT}(${NAME})((?:${Q})?\\s*[:=]\\s*)((\\\\*)(["'])[^\\n]*?\\4\\5|(?!\\[[a-z ]+\\])[^\\s"'\\\\}]+)`, "gi");
 
 export function scrub(text: string): string {
   const t = PATTERNS.reduce((acc, [re, to]) => acc.replace(re, to), text);
@@ -52,61 +55,103 @@ export function scrub(text: string): string {
     .replace(ASSIGNED, (all, name: string, sep: string, value: string) => (isCount(name, value) ? all : `${name}${sep}[secret]`));
 }
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+// A JSON line as a tree of tokens with their places in the text, keys in written order, a key given twice
+// kept twice: changes are made inside the original text, so every untouched byte (a big number, 1.0) stays.
+type Tok = { s: number; e: number };
+type Node =
+  | (Tok & { t: "str"; v: string }) | (Tok & { t: "num" | "lit" })
+  | { t: "arr"; items: Node[] } | { t: "obj"; pairs: [Tok & { v: string }, Node][]; dup: boolean };
+const TOKEN = /\s*("(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|[{}[\]:,])/y;
 
-function walk(v: unknown, under?: string): unknown {
-  if (typeof v === "string") {
-    if (under && SECRET_NAME.test(under) && v.length >= 4 && !isCount(under, v)) return "[secret]";
-    const t = v.trim();
+function tree(body: string): Node {
+  let at = 0;
+  const next = () => { TOKEN.lastIndex = at; const m = TOKEN.exec(body)!; at = TOKEN.lastIndex; return { s: at - m[1]!.length, e: at, x: m[1]! }; };
+  const value = (): Node => {
+    const k = next();
+    if (k.x === "{") {
+      const pairs: [Tok & { v: string }, Node][] = [], seen = new Set<string>();
+      let dup = false;
+      for (let c = next(); c.x !== "}"; c = next()) {
+        if (c.x === ",") continue;
+        const key = { s: c.s, e: c.e, v: JSON.parse(c.x) as string };
+        dup ||= seen.has(key.v); seen.add(key.v);
+        next(); // the colon
+        pairs.push([key, value()]);
+      }
+      return { t: "obj", pairs, dup };
+    }
+    if (k.x === "[") {
+      const items: Node[] = [];
+      for (;;) {
+        TOKEN.lastIndex = at; const peek = TOKEN.exec(body)![1];
+        if (peek === "]") { next(); return { t: "arr", items }; }
+        if (peek === ",") { next(); continue; }
+        items.push(value());
+      }
+    }
+    if (k.x.startsWith('"')) return { t: "str", s: k.s, e: k.e, v: JSON.parse(k.x) as string };
+    return { t: /^[-\d]/.test(k.x) ? "num" : "lit", s: k.s, e: k.e };
+  };
+  return value();
+}
+
+const anyDup = (n: Node): boolean =>
+  n.t === "obj" ? n.dup || n.pairs.some(([, x]) => anyDup(x)) : n.t === "arr" ? n.items.some(anyDup) : false;
+const secretUnder = (under: string | undefined, raw: string) => !!under && SECRET_NAME.test(under) && !isCount(under, raw);
+const SECRET = '"[secret]"';
+
+function edits(n: Node, body: string, under: string | undefined, out: [number, number, string][]): void {
+  if (n.t === "str") {
+    if (n.v && secretUnder(under, n.v)) return void out.push([n.s, n.e, SECRET]);
+    const t = n.v.trim();
     if (t.startsWith("{") || t.startsWith("[")) {
-      try {
-        const inner = JSON.parse(t);
-        const out = walk(inner);
-        if (!same(out, inner)) return JSON.stringify(out);
-      } catch {}
+      try { JSON.parse(t); const inner = scrubJson(t); if (inner !== t) return void out.push([n.s, n.e, JSON.stringify(inner)]); } catch {}
     }
-    return scrub(v);
-  }
-  if (typeof v === "number" && under && SECRET_NAME.test(under) && !isCount(under, String(v))) return "[secret]"; // a PIN or numeric password
-  if (Array.isArray(v)) return v.map((x) => walk(x, under));
-  if (v && typeof v === "object") {
-    const o = v as Record<string, unknown>;
-    const named = [o.name, o.key, o.Name, o.Key].some((n) => typeof n === "string" && SECRET_NAME.test(n)); // an env list: {name, value}
+    const v = scrub(n.v);
+    if (v !== n.v) out.push([n.s, n.e, JSON.stringify(v)]);
+  } else if (n.t === "num") {
+    if (secretUnder(under, body.slice(n.s, n.e))) out.push([n.s, n.e, SECRET]); // a PIN or numeric password
+  } else if (n.t === "arr") {
+    for (const x of n.items) edits(x, body, under, out);
+  } else if (n.t === "obj") {
+    // an env list, {name: "DB_PASSWORD", value: "..."}: the value goes, wherever the name is written
+    const named = n.pairs.some(([k, x]) => /^(?:name|key)$/i.test(k.v) && x.t === "str" && SECRET_NAME.test(x.v));
     const inSecret = under !== undefined && SECRET_NAME.test(under); // everything under a secret's name is secret
-    return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, named && /^(?:value|val)$/i.test(k) && (typeof x === "string" || typeof x === "number") ? "[secret]" : walk(x, inSecret ? under : k)]));
-  }
-  return v;
-}
-
-// Every string literal of a JSON line as written, duplicates included: would
-// any be scrubbed, by its own content or by the name of the key before it?
-const LITERAL = /"(?:[^"\\]|\\.)*"/g;
-function anyLiteralSecret(body: string): boolean {
-  let lastKey: string | undefined;
-  for (const m of body.matchAll(LITERAL)) {
-    let v: string;
-    try { v = JSON.parse(m[0]); } catch { return true; }
-    const after = body.slice(m.index! + m[0].length).trimStart();
-    if (after.startsWith(":")) {
-      lastKey = v;
-      // a secret's name before an object or list: whatever is under it goes
-      if (SECRET_NAME.test(v) && /^:\s*[[{]/.test(after)) return true;
-      continue;
+    for (const [k, x] of n.pairs) {
+      if (named && /^(?:value|val)$/i.test(k.v) && (x.t === "str" || x.t === "num")) out.push([x.s, x.e, SECRET]);
+      else edits(x, body, inSecret ? under : k.v, out);
     }
-    if (walk(v, lastKey) !== v) return true;
-    lastKey = undefined;
   }
-  return false;
 }
 
-/** One transcript line: scrubbed value by value if it is JSON, as text if not. Unchanged lines come back as they were. */
+// A key given twice (a copy reading the line may keep either): no tree rules, every string scrubbed as text,
+// and every value written after a secret's name, as a key or a value, goes.
+function dupEdits(n: Node, out: [number, number, string][], state = { after: false }): void {
+  if (n.t === "str") {
+    if (state.after && n.v) return void out.push([n.s, n.e, SECRET]);
+    if (SECRET_NAME.test(n.v)) state.after = true;
+    const v = scrub(n.v);
+    if (v !== n.v) out.push([n.s, n.e, JSON.stringify(v)]);
+  } else if (n.t === "num") {
+    if (state.after) out.push([n.s, n.e, SECRET]);
+  } else if (n.t === "arr") for (const x of n.items) dupEdits(x, out, state);
+  else if (n.t === "obj") for (const [k, x] of n.pairs) { if (SECRET_NAME.test(k.v)) state.after = true; dupEdits(x, out, state); }
+}
+
+function scrubJson(body: string): string {
+  const root = tree(body), out: [number, number, string][] = [];
+  if (anyDup(root)) dupEdits(root, out); else edits(root, body, undefined, out);
+  let r = "", at = 0;
+  for (const [s, e, to] of out) { r += body.slice(at, s) + to; at = e; }
+  return r + body.slice(at);
+}
+
+/** One transcript line: scrubbed value by value if it is JSON, as text if not. Unchanged bytes stay as they were. */
 export function scrubLine(line: string): string {
   const nl = line.endsWith("\n") ? "\n" : "";
   const body = nl ? line.slice(0, -1) : line;
-  let parsed: unknown;
-  try { parsed = JSON.parse(body); } catch { return scrub(body) + nl; }
-  const out = walk(parsed);
-  return same(out, parsed) && !anyLiteralSecret(body) ? line : JSON.stringify(out) + nl;
+  try { JSON.parse(body); } catch { return scrub(body) + nl; }
+  return scrubJson(body) + nl;
 }
 
 const isJson = (l: string) => { try { JSON.parse(l); return true; } catch { return false; } };

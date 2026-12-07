@@ -116,3 +116,26 @@ test("counts are not secrets: max_tokens=4096 and tokens: 1234 pass unchanged", 
   for (const t of ["max_tokens=4096", "tokens: 1234", "--max-tokens 512"]) assert.equal(scrub(t), t);
   assert.equal(scrubLine(line({ usage: { input_tokens: 532 }, max_tokens: 4096 })), line({ usage: { input_tokens: 532 }, max_tokens: 4096 }));
 });
+
+test("linear time: 1 MiB unbroken runs with - or . scrub in well under a second", () => {
+  const runs = ["ab-".repeat(350_000), Buffer.alloc(786_432, 7).toString("base64url").replace(/(.{40})/g, "$1-."), "a.".repeat(524_288)];
+  for (const r of runs) {
+    const t0 = performance.now();
+    scrubText(line({ out: r }) + r + "\n");
+    assert.ok(performance.now() - t0 < 1_000, `${r.slice(0, 6)}: ${Math.round(performance.now() - t0)} ms`);
+  }
+});
+
+test("a key given twice: every value after a secret's name goes", () => {
+  for (const l of ['{"name":"DB_PASSWORD","value":"Xq7pw2","name":"x"}', '{"t":{"name":"DB_PASSWORD","value":"Xq7pw2"},"t":1}', '{"password":123456789,"password":""}']) {
+    const out = scrubLine(l);
+    assert.ok(!/Xq7pw2|123456789/.test(out), out);
+    JSON.parse(out);
+  }
+});
+
+test("under a secret's name any non-empty value goes; untouched bytes stay as written", () => {
+  assert.equal(scrubLine('{"password":"Zq7"}'), '{"password":"[secret]"}');
+  assert.equal(scrubLine('{"n":1.0,"big":12345678901234567890,"password":"Zq7","p":""}'), '{"n":1.0,"big":12345678901234567890,"password":"[secret]","p":""}');
+  assert.ok(!scrub("PASSWORD=[Xq7pw2").includes("Xq7pw2"));
+});
