@@ -22,8 +22,9 @@ test("no address of ours and no secret in the template's own files", () => {
 test("the skill file: name and description only in its header; no number; names only core tools", () => {
   const t = read("profile/skills/bitloops/SKILL.md");
   const head = /^---\n([\s\S]*?)\n---\n/.exec(t)?.[1] ?? "";
-  assert.deepEqual(head.split("\n").map((l) => l.split(":")[0]), ["name", "description"]);
-  assert.ok(!/[0-9]/.test(t), "a number in the skill file");
+  assert.deepEqual(head.split("\n").map((l) => l.split(":")[0]), ["name", "description", "version"]);
+  assert.match(head, /\nversion: \d+\.\d+\.\d+$/);
+  assert.ok(!/[0-9]/.test(t.replace(/^version: .*$/m, "")), "a number in the skill file outside its version line");
   const tools = new Set([...read("profile/tools/core.md").matchAll(/`([a-z_]+)`/g)].map((m) => m[1]));
   for (const [, w] of t.matchAll(/`([a-z]+_[a-z_]+|status)`/g)) assert.ok(tools.has(w), `${w} is not a core tool`);
 });
@@ -34,4 +35,24 @@ test("the Claude Code package: the skill, the server entry with the key read fro
   assert.equal(p.mcpServers.bitloops.url, "${BITLOOPS_SERVER}");
   assert.match(p.mcpServers.bitloops.headersHelper, /\.bitloops\/key/);
   assert.match(p.hooks.Stop[0].hooks[0].command, /hook\/hook\.ts/);
+});
+
+test("the key helper sends no header without a key file, and the key with one", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const helper = JSON.parse(read(".claude-plugin/plugin.json")).mcpServers.bitloops.headersHelper as string;
+  const home = mkdtempSync(join(tmpdir(), "u11-"));
+  const run = () => JSON.parse(execFileSync("sh", ["-c", helper], { env: { HOME: home, PATH: process.env.PATH } }).toString());
+  assert.deepEqual(run(), {});
+  mkdirSync(join(home, ".bitloops"));
+  writeFileSync(join(home, ".bitloops", "key"), "bl_test_k1_madeup");
+  assert.deepEqual(run(), { Authorization: "Bearer bl_test_k1_madeup" });
+});
+
+test("fill: the address goes in only if it is https", async () => {
+  const { fillServer } = await import("./fill.ts");
+  assert.equal(fillServer("at ${BITLOOPS_SERVER}/mcp", "https://example.test/"), "at https://example.test/mcp");
+  for (const bad of ["http://example.test", "https://u:p@example.test", "ftp://x"]) assert.throws(() => fillServer("x", bad), bad);
 });

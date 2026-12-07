@@ -7,10 +7,19 @@
     "bitloops": {
       "type": "http",
       "url": "${BITLOOPS_SERVER}",
-      "headersHelper": "sh -c 'printf \"{\\\"Authorization\\\":\\\"Bearer %s\\\"}\" \"$(cat \"$HOME/.bitloops/key\")\"'"
+      "headersHelper": "sh -c 'f=\"$HOME/.bitloops/key\"; if [ -r \"$f\" ]; then printf \"{\\\"Authorization\\\":\\\"Bearer %s\\\"}\" \"$(cat \"$f\")\"; else printf \"{}\"; fi'"
     }
   },
   "hooks": {
-    "Stop": [{ "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hook/hook.ts\"" }] }]
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hook/hook.ts\""
+          }
+        ]
+      }
+    ]
   }
 }
