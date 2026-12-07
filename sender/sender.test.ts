@@ -1,0 +1,154 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { mkdtemp, readdir } from "node:fs/promises";
+import { rmSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { zstdDecompressSync } from "node:zlib";
+import { Sender, ship, heartbeat, startShipper, requestLine, type SenderOptions } from "./sender.ts";
+
+const tmp = () => mkdtemp(join(tmpdir(), "sender-"));
+
+// A stub ingest: writes a batch only if its key is absent (201), answers 200 if held.
+async function ingest(refuse = false) {
+  const held = new Map<string, Buffer>();
+  const beats: Record<string, unknown>[] = [];
+  const srv = createServer(async (req, res) => {
+    const parts: Buffer[] = [];
+    for await (const c of req) parts.push(c as Buffer);
+    const u = new URL(req.url!, "http://x");
+    if (u.pathname === "/heartbeat") { beats.push(JSON.parse(Buffer.concat(parts).toString())); res.writeHead(204).end(); return; }
+    if (refuse) { res.writeHead(403).end(); return; }
+    const key = u.searchParams.get("key")!;
+    if (held.has(key)) { res.writeHead(200).end(); return; }
+    held.set(key, Buffer.concat(parts));
+    res.writeHead(201).end();
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${(srv.address() as { port: number }).port}`;
+  const ids = () => [...held.values()].flatMap((b) => zstdDecompressSync(b).toString().trim().split("\n").map((l) => JSON.parse(l).event_id)).sort();
+  return { held, beats, url, ids, stop: () => srv.close() };
+}
+
+const opts = async (over: Partial<SenderOptions> = {}): Promise<SenderOptions> => ({
+  dir: await tmp(), writer: "gw1", scope: { org: "o1", ws: "w1" }, batchSeconds: 60, batchBytes: 1 << 20, spoolBytes: 1 << 24, ...over,
+});
+const req = (i: number) => ({ gateway_request_id: `r${i}`, model: "m", request: { messages: [{ role: "user", content: `made-up ${i}` }] } });
+const ids = (n: number) => Array.from({ length: n }, (_, i) => `r${i}`).sort();
+
+test("every captured line lands once; a second pass sends nothing", async (t) => {
+  const g = await ingest();
+  t.after(g.stop);
+  const s = new Sender(await opts({ batchBytes: 400 }));
+  for (let i = 0; i < 20; i++) s.capture(req(i));
+  s.cut(true);
+  await new Promise((r) => setTimeout(r, 100)); // cuts made inside capture finish their fsync off the request path
+  const so = { ingestUrl: g.url, token: "tok" };
+  assert.ok((await ship(s, so)).sent > 1);
+  assert.deepEqual(g.ids(), ids(20));
+  assert.deepEqual(await ship(s, so), { sent: 0, held: 0, kept: 0, stuck: 0 });
+  assert.equal(await heartbeat(s, so), 204);
+  assert.deepEqual(g.beats[0], { writer: "gw1", spoolBytes: 0, seen: 20, notTaken: 0, failed: 0, stuck: 0 });
+});
+
+test("a killed shipper loses no line and retries the same key", async (t) => {
+  const g = await ingest();
+  t.after(g.stop);
+  const s = new Sender(await opts());
+  for (let i = 0; i < 5; i++) s.capture(req(i));
+  const key = s.cut(true);
+  const dying: typeof fetch = async (u, i) => { await fetch(u, i); throw new Error("killed"); };
+  assert.equal((await ship(s, { ingestUrl: g.url, token: "tok", fetch: dying })).kept, 1);
+  assert.deepEqual(await readdir(join(s.o.dir, "cut")), [`${key!.replaceAll("/", "!")}.jsonl`]);
+  assert.equal((await ship(s, { ingestUrl: g.url, token: "tok" })).held, 1);
+  assert.deepEqual(g.ids(), ids(5));
+  assert.equal(g.held.size, 1);
+});
+
+test("a killed sender process loses no line written to the spool", async (t) => {
+  const g = await ingest();
+  t.after(g.stop);
+  const o = await opts();
+  const s1 = new Sender(o);
+  for (let i = 0; i < 3; i++) s1.capture(req(i));
+  const s2 = new Sender(o); // s1 died without a cut
+  s2.capture(req(3));
+  s2.cut(true);
+  await ship(s2, { ingestUrl: g.url, token: "tok" });
+  assert.deepEqual(g.ids(), ids(4));
+});
+
+test("the request is never slowed or failed: ingest unreachable, spool unwritable", async () => {
+  const s = new Sender(await opts({ batchBytes: 2000 }));
+  const t0 = performance.now();
+  for (let i = 0; i < 2000; i++) s.capture(req(i));
+  const perLine = (performance.now() - t0) / 2000;
+  assert.ok(perLine < 0.5, `capture took ${perLine} ms a line`);
+  s.cut(true);
+  await new Promise((r) => setTimeout(r, 100));
+  const r = await ship(s, { ingestUrl: "http://127.0.0.1:1", token: "tok" });
+  assert.ok(r.kept > 0 && r.sent === 0);
+  assert.equal(s.counts.taken, 2000);
+  const bad = new Sender(await opts());
+  (bad.o as { dir: string }).dir = "/proc/no-such-dir";
+  assert.doesNotThrow(() => bad.capture(req(1)));
+  assert.equal(bad.counts.failed, 1);
+});
+
+test("past the spool cap a line is not taken and is counted; counts survive a restart", async () => {
+  const o = await opts({ spoolBytes: 300 });
+  const s = new Sender(o);
+  for (let i = 0; i < 10; i++) s.capture(req(i));
+  assert.ok(s.counts.notTaken > 0 && s.counts.taken > 0);
+  s.cut(true);
+  assert.deepEqual(new Sender(o).counts.seen, 10);
+});
+
+test("a batch open past its time is cut on tick, with that time in its key", async () => {
+  let now = new Date("2026-12-07T10:59:30Z");
+  const s = new Sender(await opts({ now: () => now }));
+  s.capture(req(1));
+  now = new Date("2026-12-07T11:00:31Z");
+  s.tick();
+  assert.match((await readdir(join(s.o.dir, "cut")))[0]!, /hr=11!110031000-gw1-/);
+});
+
+test("a refused batch stays in the spool, inside the cap; a 5xx is kept", async (t) => {
+  const g = await ingest(true);
+  t.after(g.stop);
+  const s = new Sender(await opts());
+  s.capture(req(1));
+  s.cut(true);
+  assert.equal((await ship(s, { ingestUrl: g.url, token: "tok" })).stuck, 1);
+  assert.equal((await readdir(join(s.o.dir, "cut"))).length, 1);
+  await heartbeat(s, { ingestUrl: g.url, token: "tok" });
+  assert.equal(g.beats[0]!.stuck, 1);
+  const r = await ship(s, { ingestUrl: "http://x", token: "tok", fetch: async () => new Response(null, { status: 503 }) });
+  assert.deepEqual(r, { sent: 0, held: 0, kept: 1, stuck: 0 });
+});
+
+test("an error in a shipper pass is counted and never ends the process", async () => {
+  const s = new Sender(await opts({ batchSeconds: 0.01 }));
+  rmSync(join(s.o.dir, "cut"), { recursive: true });
+  const stop = startShipper(s, { ingestUrl: "http://127.0.0.1:1", token: "tok" });
+  await new Promise((r) => setTimeout(r, 60));
+  stop();
+  assert.ok(s.counts.shipErrors > 0);
+});
+
+test("the line: prompt_id and tools_id made at capture, missing fields flagged, identical lines get two ids", async () => {
+  const tools = [{ type: "function", function: { name: "f", parameters: { b: 1, a: 2 } } }];
+  const a = requestLine({ request: { messages: [{ role: "system", content: "be brief" }], tools }, model: "m" });
+  const b = requestLine({ request: { system: "be brief", tools: [{ function: { parameters: { a: 2, b: 1 }, name: "f" }, type: "function" }] } });
+  assert.equal(a.prompt_id, b.prompt_id);
+  assert.equal(a.tools_id, b.tools_id);
+  assert.deepEqual(a.flags, ["missing:conversation_id", "missing:end_user_id", "missing:requested_at", "missing:replied_at", "missing:http_status"]);
+  const s = new Sender(await opts());
+  s.capture({ model: "m" });
+  s.capture({ model: "m" });
+  s.cut(true);
+  const [f] = await readdir(join(s.o.dir, "cut"));
+  const got = readFileSync(join(s.o.dir, "cut", f!), "utf8").trim().split("\n").map((l) => JSON.parse(l).event_id);
+  assert.equal(new Set(got).size, 2);
+});

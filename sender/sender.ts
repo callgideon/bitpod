@@ -1,0 +1,214 @@
+// The capture sender, spool and shipper (bitloops unit T-03; contract C-2).
+// Runs at the gateway; deployed by the production gateway team on the owner's word.
+//
+// Contract, so a gateway in any language can be its own sender (one writer id
+// per process, since a starting sender cuts the open file its writer left):
+//   1. after the reply has gone back, fill the line (requestLine below) and
+//      append it to <spool>/open-<writer>.jsonl; never fail or wait the request;
+//   2. past `spoolBytes` in the spool, do not take the line, count it;
+//   3. every `batchSeconds` or `batchBytes`, cut: rename the open file to
+//      <spool>/cut/<raw key, "/" as "!">.jsonl.part, the key fixed at the cut,
+//      fsync it off the request path, then drop ".part"; the shipper sends only
+//      whole ".jsonl" files;
+//   4. the shipper sends each cut file to ingest under its key and deletes it
+//      only after ingest answers 200 or 201; any other answer keeps it in the
+//      spool, inside the cap, and the heartbeat says how many are stuck.
+// Two losses exist and no third: lines beyond the cap, and a lost disk (D-195).
+import { close, closeSync, fsync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { readFile, unlink } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { zstdCompress } from "node:zlib";
+import { rawKey, type RawScope } from "./raw-key.ts";
+
+const zstd = promisify(zstdCompress);
+const enc = (key: string) => key.replaceAll("/", "!");
+const dec = (name: string) => name.replaceAll("!", "/");
+const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+
+// Fields every `request` line should carry (T section 2). A missing one is
+// written with `flags` naming it, never refused (owner, B40).
+export const REQUIRED = ["conversation_id", "end_user_id", "model", "requested_at", "replied_at", "http_status"] as const;
+
+// Canonical JSON: object keys in a fixed order, so equal tool lists hash equal.
+function canon(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canon).join(",")}]`;
+  if (v && typeof v === "object")
+    return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon((v as Record<string, unknown>)[k])}`).join(",")}}`;
+  return JSON.stringify(v) ?? "null";
+}
+
+// The system prompt as sent: `system` (Anthropic shape) or the first system or
+// developer message (OpenAI shape).
+function systemPrompt(req: Record<string, unknown> | undefined): unknown {
+  if (!req) return undefined;
+  if (req.system !== undefined) return req.system;
+  const m = (req.messages as { role?: string; content?: unknown }[] | undefined)?.find((x) => x.role === "system" || x.role === "developer");
+  return m?.content;
+}
+
+// Fill what capture makes: prompt_id, tools_id (T section 2) and flags. The
+// gateway gives everything else; event_id is filled by the sender at append.
+export function requestLine(line: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...line };
+  const req = line.request as Record<string, unknown> | undefined;
+  const sys = systemPrompt(req);
+  if (out.prompt_id === undefined && sys !== undefined) out.prompt_id = sha(typeof sys === "string" ? sys : canon(sys));
+  if (out.tools_id === undefined && req?.tools !== undefined) out.tools_id = sha(canon(req.tools));
+  const missing = REQUIRED.filter((k) => out[k] === undefined || out[k] === null || out[k] === "").map((k) => `missing:${k}`);
+  if (missing.length) out.flags = [...new Set([...((out.flags as string[] | undefined) ?? []), ...missing])];
+  return out;
+}
+
+export type SenderOptions = {
+  dir: string; // the spool, on the sender's own disk
+  writer: string;
+  scope: RawScope;
+  batchSeconds: number; // traffic.capture.batch_seconds
+  batchBytes: number; // traffic.capture.batch_bytes
+  spoolBytes: number; // traffic.capture.spool_bytes
+  now?: () => Date;
+};
+
+// Since the spool began, kept in <spool>/counts.json so a restart keeps them.
+export type Counts = { seen: number; taken: number; notTaken: number; failed: number; shipErrors: number };
+
+function spoolSize(dir: string): number {
+  let n = 0;
+  for (const d of [dir, join(dir, "cut")])
+    for (const f of readdirSync(d)) if (f.endsWith(".jsonl") || f.endsWith(".part")) n += statSync(join(d, f)).size;
+  return n;
+}
+
+export class Sender {
+  readonly o: SenderOptions;
+  counts: Counts = { seen: 0, taken: 0, notTaken: 0, failed: 0, shipErrors: 0 };
+  stuck = 0; // cut files whose last send got an answer other than 200 or 201
+  private fd = -1;
+  private openBytes = 0;
+  private openedAt = 0;
+  private seq = 0;
+  private used: number;
+  private get openPath() { return join(this.o.dir, `open-${this.o.writer}.jsonl`); }
+  private get countsPath() { return join(this.o.dir, `counts-${this.o.writer}.json`); }
+
+  constructor(o: SenderOptions) {
+    this.o = o;
+    mkdirSync(join(o.dir, "cut"), { recursive: true });
+    try { this.counts = { ...this.counts, ...JSON.parse(readFileSync(this.countsPath, "utf8")) }; } catch {}
+    for (const f of readdirSync(join(o.dir, "cut"))) // a cut whose fsync a kill interrupted: the bytes are there
+      if (f.endsWith(".jsonl.part")) renameSync(join(o.dir, "cut", f), join(o.dir, "cut", f.slice(0, -".part".length)));
+    this.used = spoolSize(o.dir);
+    try { if (statSync(this.openPath).size > 0) this.cut(); } catch {} // lines left by a killed process
+  }
+
+  private now() { return this.o.now?.() ?? new Date(); }
+
+  // ponytail: counts are saved at each cut and shipper pass, not per line; a kill loses only the counts since then.
+  saveCounts(): void {
+    try { writeFileSync(this.countsPath, JSON.stringify(this.counts)); } catch {}
+  }
+
+  // Called after the reply has gone back. Never throws, never waits on the network.
+  capture(line: Record<string, unknown>): void {
+    this.counts.seen++;
+    try {
+      if (this.openedAt && (this.openBytes >= this.o.batchBytes || this.now().getTime() - this.openedAt >= this.o.batchSeconds * 1000)) this.cut();
+      const filled = requestLine(line);
+      const event_id = filled.event_id ?? filled.gateway_request_id ??
+        sha(`${this.o.writer}\n${process.pid}\n${this.now().toISOString()}\n${++this.seq}\n${JSON.stringify(filled)}`);
+      const buf = Buffer.from(JSON.stringify({ ...filled, event_id }) + "\n");
+      if (this.used + buf.length > this.o.spoolBytes) { this.counts.notTaken++; return; }
+      if (this.fd < 0) { this.fd = openSync(this.openPath, "a"); this.openedAt = this.now().getTime(); }
+      writeSync(this.fd, buf); // to the OS at once: a killed process keeps the line
+      this.openBytes += buf.length;
+      this.used += buf.length;
+      this.counts.taken++;
+    } catch {
+      this.counts.failed++;
+    }
+  }
+
+  // The cut: the key is fixed here and kept in the file name, so a retry sends
+  // the same key. The fsync runs off the request path (async), then ".part" goes.
+  // `sync` waits for it, for a cut outside capture (tests, shutdown).
+  cut(sync = false): string | null {
+    const fd = this.fd;
+    this.fd = -1;
+    this.openBytes = 0;
+    this.openedAt = 0;
+    let size = 0;
+    try { size = statSync(this.openPath).size; } catch { if (fd >= 0) closeSync(fd); return null; }
+    if (!size) { if (fd >= 0) closeSync(fd); return null; }
+    const key = rawKey({ scope: this.o.scope, kind: "request", cutAt: this.now(), writer: this.o.writer, batchId: randomUUID() });
+    const part = join(this.o.dir, "cut", `${enc(key)}.jsonl.part`);
+    renameSync(this.openPath, part); // the open fd follows the file
+    const done = () => { try { renameSync(part, part.slice(0, -".part".length)); } catch {} };
+    if (fd < 0) done();
+    else if (sync) { fsyncSync(fd); closeSync(fd); done(); }
+    else fsync(fd, () => close(fd, done));
+    this.saveCounts();
+    return key;
+  }
+
+  resync(): void { this.used = spoolSize(this.o.dir); }
+
+  // Cut a batch that has sat open past its time even if no new line arrives.
+  tick(): void {
+    if (this.openedAt && this.now().getTime() - this.openedAt >= this.o.batchSeconds * 1000) this.cut(true);
+  }
+}
+
+export type ShipperOptions = { ingestUrl: string; token: string; fetch?: typeof fetch };
+export type ShipResult = { sent: number; held: number; kept: number; stuck: number };
+
+// One pass: send every cut file, oldest first. Off the request path. Nothing
+// leaves the spool but on 200 or 201.
+export async function ship(s: Sender, o: ShipperOptions): Promise<ShipResult> {
+  const f = o.fetch ?? fetch;
+  const r: ShipResult = { sent: 0, held: 0, kept: 0, stuck: 0 };
+  const cutDir = join(s.o.dir, "cut");
+  for (const name of readdirSync(cutDir).filter((n) => n.endsWith(".jsonl")).sort()) {
+    const key = dec(name.slice(0, -".jsonl".length));
+    let status = 0;
+    try {
+      const body = await zstd(await readFile(join(cutDir, name)));
+      const res = await f(`${o.ingestUrl}/batch?key=${encodeURIComponent(key)}`, {
+        method: "PUT", body: new Uint8Array(body), headers: { authorization: `Bearer ${o.token}` },
+      });
+      status = res.status;
+    } catch { /* unreachable or killed: keep the file */ }
+    if (status === 201 || status === 200) { await unlink(join(cutDir, name)); status === 201 ? r.sent++ : r.held++; }
+    else if (status >= 400 && status < 500 && status !== 408 && status !== 429) r.stuck++; // ours to fix; kept and retried
+    else r.kept++;
+  }
+  s.stuck = r.stuck;
+  s.resync();
+  s.saveCounts();
+  return r;
+}
+
+export async function heartbeat(s: Sender, o: ShipperOptions): Promise<number> {
+  const { seen, notTaken, failed } = s.counts;
+  const res = await (o.fetch ?? fetch)(`${o.ingestUrl}/heartbeat`, {
+    method: "POST", headers: { authorization: `Bearer ${o.token}` },
+    body: JSON.stringify({ writer: s.o.writer, spoolBytes: spoolSize(s.o.dir), seen, notTaken, failed, stuck: s.stuck }),
+  }).catch(() => null);
+  return res?.status ?? 0;
+}
+
+// The running shipper: one pass and one heartbeat every batch_seconds. An error
+// in a pass is counted and the next pass runs; it never ends the process.
+export function startShipper(s: Sender, o: ShipperOptions): () => void {
+  let busy = false;
+  const t = setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try { s.tick(); await ship(s, o); await heartbeat(s, o); }
+    catch { s.counts.shipErrors++; }
+    finally { busy = false; }
+  }, s.o.batchSeconds * 1000);
+  t.unref();
+  return () => clearInterval(t);
+}
