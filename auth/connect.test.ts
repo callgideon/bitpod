@@ -1,0 +1,29 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { connect } from "./connect.ts";
+
+const server = (polls: object[]) => (async (u: string | URL | Request) =>
+  Response.json(String(u).endsWith("/poll") ? polls.shift() : { link: "https://bitloops.test/signin/approve", code: "ABCDEFGH", secret: "made-up" })) as typeof fetch;
+
+test("a yes saves the key for its person only and never prints it; a second run leaves it alone", async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "connect-")), ".bitloops"), said: string[] = [];
+  const d = { dir, waitMs: 1, say: (l: string) => void said.push(l), fetch: server([{ state: "waiting" }, { key: "made-up-key" }]) };
+  await connect("https://bitloops.test/mcp", d);
+  assert.equal(readFileSync(join(dir, "key"), "utf8"), "made-up-key");
+  assert.equal(statSync(join(dir, "key")).mode & 0o777, 0o600);
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "config.json"), "utf8")), { ingest: "https://bitloops.test/ingest" });
+  assert.ok(said.join().includes("ABCDEFGH") && !said.join().includes("made-up-key"));
+  await assert.rejects(connect("https://bitloops.test", d), /already there/);
+});
+
+test("a no, an ended code and a plain http address save nothing", async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "connect-")), ".bitloops"), d = { dir, waitMs: 1, say: () => {} };
+  await assert.rejects(connect("https://bitloops.test", { ...d, fetch: server([{ state: "refused" }]) }), /said no/);
+  await assert.rejects(connect("https://bitloops.test", { ...d, fetch: server([{ state: "gone" }]) }), /ended/);
+  await assert.rejects(connect("http://bitloops.test", d), /https/);
+  assert.ok(!existsSync(dir));
+});
