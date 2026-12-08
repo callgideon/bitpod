@@ -5,7 +5,7 @@ title: Open the project's dashboard and check every tile shows its figure
 needs: [data/setup-shadow]
 tools: [status, query_run, query_save, dashboard_save, step_close]
 inputs: [day, traces, conversations, query]
-outputs: []
+outputs: [day]
 optional: false
 per_project: true
 human: []
