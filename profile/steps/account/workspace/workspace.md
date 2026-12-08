@@ -25,13 +25,15 @@ Only an admin whose org has no workspace is asked, in one question: which produc
    - One: it is chosen for the person.
    - Several: ask which one and pass it to `status`.
    - None, and the person is not an admin: tell them to ask an admin of the org to create one, and stop here.
-2. None, and the person is an admin: ask the question, propose a short name (lowercase letters, digits and dashes), and call `workspace_create`.
+2. None, and the person is an admin: ask the question, propose a short name (lowercase letters, digits and dashes), and call `workspace_create` with the org and that name. If it answers that the name is taken, propose another short name and ask the person once more.
 3. The answer says the workspace is starting and when to call again. Tell the person it is starting, wait, and call `status` again then.
 4. When `status` shows the workspace running, it hands out the workspace's first step with its text and a run id. This step is done: follow that one.
 
 If the start is slow or fails, `status` says what it waits on; tell the person that, and do not call `workspace_create` again. If the person comes back after the workspace has been idle for `core.idle_stop_min`, the first call starts it again: say they wait for the start once more.
 
-If `workspace_create` answers that the org has as many workspaces as it may have, tell the person. Removing one is an admin's choice: `workspace_destroy` gives a link to a page where an admin confirms in the browser, and that page says plainly that all of the workspace's data stays in our stores.
+If `workspace_create` answers that the org has as many workspaces as it may have, tell the person. Removing one is an admin's choice: `workspace_destroy`, with the org and the workspace's name, gives a link to a page where an admin confirms in the browser, and that page says plainly that all of the workspace's data stays in our stores.
+
+If a tool answers that the org is waiting for its delete-all, tell the person that nothing in the org changes until an admin withdraws that request, and stop here.
 
 ## Done when
 
