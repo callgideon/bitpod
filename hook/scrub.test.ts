@@ -119,14 +119,19 @@ test("counts are not secrets: max_tokens=4096 and tokens: 1234 pass unchanged", 
   assert.equal(scrubLine(line({ usage: { input_tokens: 532 }, max_tokens: 4096 })), line({ usage: { input_tokens: 532 }, max_tokens: 4096 }));
 });
 
-test("linear time: 1 MiB unbroken runs with - or . scrub in well under a second", () => {
-  let slow = "";
-  for (let k = 1400; k >= 1; k--) slow += "pwd=" + "\\".repeat(k) + '"';
-  const runs = [slow, "ab-".repeat(350_000), Buffer.alloc(786_432, 7).toString("base64url").replace(/(.{40})/g, "$1-."), "a.".repeat(524_288)];
-  for (const r of runs) {
-    const t0 = performance.now();
-    scrubText(line({ out: r }) + r + "\n");
-    assert.ok(performance.now() - t0 < 1_000, `${r.slice(0, 6)}: ${Math.round(performance.now() - t0)} ms`);
+test("linear time: 1 MiB unbroken runs with - or . scrub in about 4 times the time of 256 KiB", () => {
+  // Measured against itself in the same run, so a loaded machine slows both sizes alike: a linear scan takes about
+  // 4 times as long at 4 times the size, a quadratic one about 16. The best of three of each takes out a stall.
+  const runs: ((f: number) => string)[] = [
+    (f) => { let s = ""; for (let k = Math.round(1400 * Math.sqrt(f)); k >= 1; k--) s += "pwd=" + "\\".repeat(k) + '"'; return s; },
+    (f) => "ab-".repeat(350_000 * f),
+    (f) => Buffer.alloc(786_432 * f, 7).toString("base64url").replace(/(.{40})/g, "$1-."),
+    (f) => "a.".repeat(524_288 * f),
+  ];
+  const time = (r: string) => Math.min(...[0, 1, 2].map(() => { const t0 = performance.now(); scrubText(line({ out: r }) + r + "\n"); return performance.now() - t0; }));
+  for (const run of runs) {
+    const [small, big] = [time(run(0.25)), time(run(1))];
+    assert.ok(big < 8 * small + 20, `${run(1).slice(0, 6)}: 1 MiB ${Math.round(big)} ms, 256 KiB ${Math.round(small)} ms`);
   }
 });
 
