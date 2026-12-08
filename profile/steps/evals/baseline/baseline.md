@@ -25,7 +25,7 @@ When `status` offers the rubric's accept, it waits on the rubric's `marker` by d
 - Write the baseline with `step_close`. It quotes the newest rubric version, the set and the checks.
 - Read the findings with `query_run` and give them in the order the result gives, each with the words that come with it. Red lines are given even when nothing failed.
 - Word every figure "of the conversations sampled", never "of all replies".
-- Say who accepted the rubric: "confirmed by our team" or "confirmed by you". An accept of ours never reads as the company's.
+- Say who accepted the rubric: "accepted by our team" or "accepted by you". An accept of ours never reads as the company's.
 
 ## Done when
 
