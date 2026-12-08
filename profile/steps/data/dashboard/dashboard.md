@@ -2,7 +2,7 @@
 id: data/dashboard
 was: []
 title: Open the project's dashboard and check every tile shows its figure
-needs: []
+needs: [data/setup-shadow]
 tools: [status, query_run, query_save, dashboard_save, step_close]
 inputs: [day, traces, conversations, query]
 outputs: []

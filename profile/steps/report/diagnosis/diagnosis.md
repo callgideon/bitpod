@@ -2,7 +2,7 @@
 id: report/diagnosis
 was: []
 title: The written report on the company's own traffic
-needs: []
+needs: [requirement-analysis/metrics]
 tools: [status, report_get, step_close]
 inputs: [stated, metric, prices]
 outputs: [report]

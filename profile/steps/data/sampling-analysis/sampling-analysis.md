@@ -2,7 +2,7 @@
 id: data/sampling-analysis
 was: []
 title: Take a first look at the traffic and sort a sample of it by kind
-needs: []
+needs: [data/setup-shadow]
 tools: [status, query_run, draw, record_put, label_run, job_status, step_close]
 inputs: [traces, conversations, prompts, stated]
 outputs: [draw, labels]
