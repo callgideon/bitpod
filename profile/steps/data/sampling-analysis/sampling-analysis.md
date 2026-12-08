@@ -4,7 +4,7 @@ was: []
 title: Take a first look at the traffic and sort a sample of it by kind
 needs: []
 tools: [status, query_run, draw, record_put, label_run, job_status, step_close]
-inputs: [traces, conversations, prompts, stated]
+inputs: [stated]
 outputs: [draw, labels]
 optional: false
 human: []
