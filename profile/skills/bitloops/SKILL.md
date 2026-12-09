@@ -1,12 +1,12 @@
 ---
 name: bitloops
 description: Connect this coding agent to bitloops and follow its steps. Use when the person asks to set up, start, continue or check bitloops, or names a bitloops workspace.
-version: 0.1.5
+version: 0.1.6
 ---
 
 # bitloops
 
-The bitloops server is at `${BITLOOPS_SERVER}` (filled in when this file is served). This file is version 0.1.5.
+The bitloops server is at `${BITLOOPS_SERVER}` (filled in when this file is served). This file is version 0.1.6.
 
 ## Connect
 
@@ -36,7 +36,7 @@ JSON
 
 - It is installed if the bitloops plugin is, or if a `Stop` hook that runs `hook/hook.ts` is in `~/.claude/settings.json` or the project's `.claude/settings.json` (Claude Code), or in `~/.codex/hooks.json` (Codex, where the person must also have trusted it with `/hooks`).
 - If it is not, and a copy of the bitloops template is on this machine, add a `Stop` hook there that runs `node <the copy>/hook/hook.ts`.
-- If there is no copy either, clone the bitloops template (the `bitpod` repository) with the person's yes and add that hook. Without the hook, bitloops refuses every tool but `status` until it has this chat, so say so and do not go on.
+- If there is no copy either, clone the bitloops template, https://github.com/callgideon/bitpod (`git clone https://github.com/callgideon/bitpod.git`), with the person's yes and add that hook. Without the hook, bitloops refuses every tool but `status` until it has this chat, so say so and do not go on.
 
 ## Work
 
