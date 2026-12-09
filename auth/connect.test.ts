@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, statSync, symlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, renameSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect } from "./connect.mjs";
@@ -16,7 +16,9 @@ test("a yes saves the key for its person only and never prints it; a second run 
   assert.equal(readFileSync(join(dir, "key"), "utf8"), "made-up-key");
   assert.equal(statSync(join(dir, "key")).mode & 0o777, 0o600);
   assert.equal(statSync(dir).mode & 0o777, 0o700);
-  assert.deepEqual(JSON.parse(readFileSync(join(dir, "config.json"), "utf8")), { ingest: "https://bitloops.test/ingest" });
+  const cfg = JSON.parse(readFileSync(join(dir, "config.json"), "utf8"));
+  assert.equal(cfg.ingest, "https://bitloops.test/ingest");
+  assert.match(cfg.machine, /-[0-9a-f]{6}$/);
   assert.ok(said.join().includes("ABCDEFGH") && !said.join().includes("made-up-key"));
   await assert.rejects(connect("https://bitloops.test", d), /already there/);
 });
@@ -45,6 +47,24 @@ test("a poll that fails on our side (the network, a 5xx) is asked again; a 4xx i
   const bad = (async (u: string | URL | Request) => String(u).endsWith("/poll") ? Response.json({ error: "bad request" }, { status: 400 })
     : Response.json({ link: "x", code: "C", secret: "s" })) as typeof fetch;
   await assert.rejects(connect("https://bitloops.test", { dir: dir2, waitMs: 1, say: () => {}, fetch: bad }), /bad request/);
+});
+
+test("two machines with one hostname get two names; connecting again on one keeps its name", async () => {
+  const asked: string[] = [];
+  const srv = (async (u: string | URL | Request, init?: RequestInit) => {
+    if (String(u).endsWith("/poll")) return Response.json({ key: "made-up-key" });
+    asked.push(JSON.parse(String(init?.body)).machine);
+    return Response.json({ link: "https://bitloops.test/signin/approve", code: "ABCDEFGH", secret: "made-up" });
+  }) as typeof fetch;
+  const run = (dir: string) => connect("https://bitloops.test", { dir, waitMs: 1, say: () => {}, fetch: srv, hostname: () => "laptop" });
+  const a = join(mkdtempSync(join(tmpdir(), "connect-")), ".bitloops"), b = join(mkdtempSync(join(tmpdir(), "connect-")), ".bitloops");
+  await run(a);
+  await run(b);
+  renameSync(join(a, "key"), join(a, "key.old")); // to connect again, the key is moved away
+  await run(a);
+  assert.ok(asked.every((m) => m.startsWith("laptop-")));
+  assert.notEqual(asked[0], asked[1]);
+  assert.equal(asked[2], asked[0]);
 });
 
 test("started through a linked folder, as macOS's temporary ones are, it runs", () => {

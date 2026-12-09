@@ -2,7 +2,7 @@
 
 Sends the chat of a bitloops session to bitloops after each turn, scrubbed on this machine. It reads only transcripts that show a bitloops session id (`ses_…`), keeps a cursor per chat in `~/.bitloops/cursors/`, and moves it only once ingest holds the piece. As a result each piece lands once and the offsets have no gaps. It never fails a turn: errors are one printed line, and the exit code is always 0.
 
-Files in `~/.bitloops/` (or `BITLOOPS_DIR`): `key` (from `node auth/connect.mjs <server>`), `config.json` (`{"ingest": "<address>"}`, or set `BITLOOPS_INGEST`), `salt` (made once; the chat id is a keyed hash of the host's session id, which never leaves the machine), `cursors/`.
+Files in `~/.bitloops/` (or `BITLOOPS_DIR`): `key` (from `node auth/connect.mjs <server>`), `config.json` (`{"ingest": "<address>", "machine": "<this install's name>"}`, or set `BITLOOPS_INGEST`), `salt` (made once; the chat id is a keyed hash of the host's session id, which never leaves the machine), `cursors/`.
 
 Install, per host (from the host test, bitloops unit U1):
 
