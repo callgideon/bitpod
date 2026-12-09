@@ -29,6 +29,10 @@ test("the skill file: name and description only in its header; no number; names 
   for (const [, w] of t.matchAll(/`([a-z]+_[a-z_]+|status)`/g)) assert.ok(tools.has(w), `${w} is not a core tool`);
 });
 
+test("the skill file stands alone: it sends nobody to another document of this repository", () => {
+  assert.doesNotMatch(read("profile/skills/bitloops/SKILL.md"), /[\w/-]+\.md\b/);
+});
+
 test("the Claude Code package: the skill, the server entry with the key read from its file, the hook", () => {
   const p = JSON.parse(read(".claude-plugin/plugin.json"));
   assert.ok(existsSync(`${p.skills}bitloops/SKILL.md`));
