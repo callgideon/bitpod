@@ -137,6 +137,12 @@ test("an error in a shipper pass is counted and never ends the process", async (
   assert.ok(s.counts.shipErrors > 0);
 });
 
+test("no token: the shipper refuses to start, never sending 'Bearer undefined'", async () => {
+  const s = new Sender(await opts({ batchSeconds: 0.01 }));
+  for (const token of [undefined, "", "  "])
+    assert.throws(() => startShipper(s, { ingestUrl: "http://127.0.0.1:1", token: token as string }), /no token/);
+});
+
 test("the line: prompt_id and tools_id made at capture, missing fields flagged, identical lines get two ids", async () => {
   const tools = [{ type: "function", function: { name: "f", parameters: { b: 1, a: 2 } } }];
   const a = requestLine({ request_body: { messages: [{ role: "system", content: "be brief" }], tools }, model: "m" });

@@ -218,6 +218,8 @@ export async function heartbeat(s: Sender, o: ShipperOptions): Promise<number> {
 // The running shipper: one pass and one heartbeat every batch_seconds. An error
 // in a pass is counted and the next pass runs; it never ends the process.
 export function startShipper(s: Sender, o: ShipperOptions): () => void {
+  // an unset variable would go out as "Bearer undefined" and every batch would be refused without a word
+  if (typeof o.token !== "string" || !o.token.trim()) throw new Error("startShipper: no token; set the one capture_add gave you");
   let busy = false;
   const t = setInterval(async () => {
     if (busy) return;
