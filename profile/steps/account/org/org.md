@@ -21,15 +21,15 @@ Only what the register cannot answer, one question at a time: which org, when th
 
 ## Do
 
-1. Call `status`. It shows the invites for the person's verified email, the orgs they belong to, or neither.
-2. **An invite.** Call `org_join` with it and give the person the link. They accept in their own browser; a tool cannot accept for them. Then call `status` again.
+1. Call `status`. It lists the orgs the person belongs to, and the invites waiting for the email they signed in with, once that email is confirmed.
+2. **An invite.** Call `org_join` with its id and give the person the link. They accept in their own browser; a tool cannot accept for them. Then call `status` again.
 3. **One org.** Nothing to ask: the session is bound to it.
 4. **Several orgs.** Show the list, ask which one, and pass it to `status`.
 5. **No org and no invite.** Ask: "Has someone at your company set bitloops up already?"
    - Yes: tell them to ask that person for an invite to the email they signed in with, and stop here until it arrives.
-   - No: ask for the company's name, propose a short name from it (lowercase letters, digits and dashes), say they will be its admin, and when they agree call `org_create` with `display_name` the company's name and `short_name` the short name.
+   - No: ask for the company's name, propose a short name from it (3 to 40 lowercase letters, digits and dashes, starting and ending with a letter or digit), say they will be its admin, and when they agree call `org_create` with `display_name` the company's name and `short_name` the short name.
 6. If `org_create` answers that an org exists for the company's email domain, tell the person and suggest they ask its admin for an invite. Call `org_create` again with `confirm_new` only if the person says yes to a separate org.
-7. When an admin names someone to bring in, call `org_invite` with that email and a role, `member` unless they say `admin`. The invited person gets an email with a link; `status` lists the invite as waiting until it is accepted, and as ended once it expires; then the admin invites again with `org_invite`.
+7. When an admin names someone to bring in, call `org_invite` with that email and a role, `member` unless they say `admin`. No email is sent yet: tell the admin to let the person know, and to sign in with that address. The invited person's own `status` then lists the invite, and their `org_join` gives them the link. An invite ends after its days; then the admin calls `org_invite` again.
 
 If an invite has expired, say so and ask them to get a new invite from an admin. If it was sent to another address than the one the person signed in with, say so and tell them to sign in with the address the invite was sent to.
 
