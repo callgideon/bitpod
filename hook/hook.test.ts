@@ -61,7 +61,7 @@ test("a chat with no bitloops session id is never sent", async (t) => {
 test("each turn sends the new piece; offsets gap-free; half a line waits", async (t) => {
   const s = await setup();
   t.after(s.g.stop);
-  await writeFile(s.tp, line({ text: "hello" }) + line({ tool: "status", result: "session ses_4f7Kq9TzW2mB8xNc3RhP" }));
+  await writeFile(s.tp, line({ text: "hello" }) + line({ name: "mcp__bitloops__status", result: "session ses_4f7Kq9TzW2mB8xNc3RhP" }));
   assert.equal((await run(s.input, s.c)).sent, 1);
   await appendFile(s.tp, line({ text: "turn two" }) + '{"text":"half');
   assert.equal((await run(s.input, s.c)).sent, 1);
@@ -79,7 +79,7 @@ test("each turn sends the new piece; offsets gap-free; half a line waits", async
 test("ingest down: the piece waits and is resent with the same offset and cut time; lands once", async (t) => {
   const s = await setup();
   t.after(s.g.stop);
-  await writeFile(s.tp, line({ result: "ses_4f7Kq9TzW2mB8xNc3RhP" }));
+  await writeFile(s.tp, line({ name: "mcp__bitloops__status", result: "ses_4f7Kq9TzW2mB8xNc3RhP" }));
   s.g.st.down = true;
   const r = await run(s.input, s.c);
   assert.equal(r.sent, 0);
@@ -89,13 +89,13 @@ test("ingest down: the piece waits and is resent with the same offset and cut ti
   assert.equal((await run(s.input, s.c)).sent, 2, "the waiting piece, then the new one");
   const ps = [...s.g.pieces.values()];
   assert.ok(gapFree(ps));
-  assert.equal(ps[0]!.end, Buffer.byteLength(line({ result: "ses_4f7Kq9TzW2mB8xNc3RhP" })), "the waiting piece kept its bounds");
+  assert.equal(ps[0]!.end, Buffer.byteLength(line({ name: "mcp__bitloops__status", result: "ses_4f7Kq9TzW2mB8xNc3RhP" })), "the waiting piece kept its bounds");
 });
 
 test("secrets are scrubbed on this machine; offsets count the original bytes", async (t) => {
   const s = await setup();
   t.after(s.g.stop);
-  const text = line({ result: "ses_4f7Kq9TzW2mB8xNc3RhP", cmd: "psql postgres://app:hunter2pass@db/x" });
+  const text = line({ name: "mcp__bitloops__status", result: "ses_4f7Kq9TzW2mB8xNc3RhP", cmd: "psql postgres://app:hunter2pass@db/x" });
   await writeFile(s.tp, text);
   await run(s.input, s.c);
   const [p] = [...s.g.pieces.values()];
@@ -106,7 +106,7 @@ test("secrets are scrubbed on this machine; offsets count the original bytes", a
 test("a second run of the same chat waits for the first", async (t) => {
   const s = await setup();
   t.after(s.g.stop);
-  await writeFile(s.tp, line({ result: "ses_4f7Kq9TzW2mB8xNc3RhP" }));
+  await writeFile(s.tp, line({ name: "mcp__bitloops__status", result: "ses_4f7Kq9TzW2mB8xNc3RhP" }));
   const [a, b] = await Promise.all([run(s.input, s.c), run(s.input, s.c)]);
   assert.equal(a.sent + b.sent, 1);
   assert.equal(s.g.pieces.size, 1);
@@ -115,7 +115,7 @@ test("a second run of the same chat waits for the first", async (t) => {
 test("renewal swaps the key file; too_old stops sending", async (t) => {
   const s = await setup();
   t.after(s.g.stop);
-  await writeFile(s.tp, line({ result: "ses_4f7Kq9TzW2mB8xNc3RhP" }));
+  await writeFile(s.tp, line({ name: "mcp__bitloops__status", result: "ses_4f7Kq9TzW2mB8xNc3RhP" }));
   s.g.st.renew = true;
   await run(s.input, s.c);
   assert.equal((await readFile(join(s.dir, "key"), "utf8")).trim(), "bl_test_2123456789abcdef_Nn2-_yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy");
@@ -148,7 +148,7 @@ test("as the host runs it, through a link: the hook runs, and a refusal from ing
   const link = join(await mkdtemp(join(tmpdir(), "hook-link-")), "copy");
   await symlink(fileURLToPath(new URL("..", import.meta.url)), link);
   const hook = join(link, "hook", "hook.ts"), env = { BITLOOPS_DIR: dir, BITLOOPS_INGEST: `${g.url}/ingest` };
-  await writeFile(tp, line({ text: "status ses_ab12cd34ef56gh78ij" }));
+  await writeFile(tp, line({ name: "mcp__bitloops__status", text: "status ses_ab12cd34ef56gh78ij" }));
   g.st.down = true; // 503, as a refused key's 401 is: said on the turn, and the piece waits
   assert.match(await asHost(hook, input, env), /^bitloops: ingest answered 503; the piece waits/m);
   g.st.down = false;
@@ -161,11 +161,31 @@ test("as the host runs it, through a link: the hook runs, and a refusal from ing
 test("the host's raw session id never leaves the machine; the chat id goes in its place", async (t) => {
   const s = await setup();
   t.after(s.g.stop);
-  await writeFile(s.tp, line({ sessionId: s.input.session_id, cwd: `/tmp/${s.input.session_id}.jsonl`, text: "ses_4f7Kq9TzW2mB8xNc3RhP" }));
+  await writeFile(s.tp, line({ name: "mcp__bitloops__status", sessionId: s.input.session_id, cwd: `/tmp/${s.input.session_id}.jsonl`, text: "ses_4f7Kq9TzW2mB8xNc3RhP" }));
   await run(s.input, s.c);
   const [p] = [...s.g.pieces.values()];
   assert.ok(!p!.piece.includes(s.input.session_id));
   assert.ok(p!.piece.includes(p!.chat_id));
+});
+
+test("a session id with no bitloops call in the same line does not make a chat a bitloops chat (a pasted log)", async (t) => {
+  const s = await setup();
+  t.after(s.g.stop);
+  await writeFile(s.tp, line({ type: "user", text: "the log says ses_4f7Kq9TzW2mB8xNc3RhP failed" }) + line({ name: "Read", result: "router: ses_4f7Kq9TzW2mB8xNc3RhP" }));
+  assert.equal((await run(s.input, s.c)).note, "not a bitloops chat");
+  assert.equal(s.g.pieces.size, 0);
+  // a bitloops call naming the session, as Claude Code writes it (a plugin's server too): now the whole chat goes, from 0
+  await appendFile(s.tp, line({ type: "tool_use", name: "mcp__plugin_bitloops_bitloops__step_close", input: { session: "ses_4f7Kq9TzW2mB8xNc3RhP" } }));
+  assert.equal((await run(s.input, s.c)).sent, 1);
+  assert.equal([...s.g.pieces.values()][0]!.offset, 0);
+});
+
+test("a Codex rollout still counts on the session id alone (its call shape is not pinned yet)", async (t) => {
+  const s = await setup();
+  t.after(s.g.stop);
+  const tp = join(s.dir, "rollout-2026-12-09T20-00-00-abc.jsonl");
+  await writeFile(tp, line({ result: "ses_4f7Kq9TzW2mB8xNc3RhP" }));
+  assert.equal((await run({ ...s.input, transcript_path: tp }, s.c)).sent, 1);
 });
 
 test("a word like ses_configuration is not a session id: the chat is not sent", async (t) => {
@@ -179,7 +199,7 @@ test("a line longer than a piece goes as a counted placeholder; later lines stil
   const s = await setup();
   t.after(s.g.stop);
   const long = line({ text: "x".repeat(300) });
-  await writeFile(s.tp, line({ t: "ses_4f7Kq9TzW2mB8xNc3RhP" }) + long + line({ t: "after" }));
+  await writeFile(s.tp, line({ name: "mcp__bitloops__status", t: "ses_4f7Kq9TzW2mB8xNc3RhP" }) + long + line({ t: "after" }));
   const r = await run(s.input, { ...s.c, pieceBytes: 128 });
   assert.equal(r.skipped, 1);
   const ps = [...s.g.pieces.values()];
@@ -193,7 +213,7 @@ test("every upload carries the hook and scrub versions; a renewed key is used at
   const auth: string[] = [];
   const f: typeof fetch = (u, init) => { auth.push(String((init?.headers as Record<string, string>)?.authorization)); return fetch(u, init); };
   s.g.st.renew = true;
-  await writeFile(s.tp, line({ t: "ses_4f7Kq9TzW2mB8xNc3RhP" }));
+  await writeFile(s.tp, line({ name: "mcp__bitloops__status", t: "ses_4f7Kq9TzW2mB8xNc3RhP" }));
   await run(s.input, { ...s.c, fetch: f });
   s.g.st.renew = false;
   await appendFile(s.tp, line({ t: "two" }));
@@ -209,7 +229,7 @@ test("every piece carries the session ids the chat has shown so far, the latest 
   const s = await setup();
   t.after(s.g.stop);
   const A = "ses_4f7Kq9TzW2mB8xNc3RhP", B = "ses_9zZ8yY7xX6wW5vV4uU3t";
-  await writeFile(s.tp, line({ t: A }) + line({ t: B }));
+  await writeFile(s.tp, line({ name: "mcp__bitloops__status", t: A }) + line({ t: B }));
   await run(s.input, s.c);
   await appendFile(s.tp, line({ t: "no id in this turn" }));
   await run(s.input, s.c);
@@ -223,7 +243,7 @@ test("a long chat before the first session id: every piece carries the ids the w
   const s = await setup();
   t.after(s.g.stop);
   const A = "ses_4f7Kq9TzW2mB8xNc3RhP";
-  await writeFile(s.tp, line({ t: "x".repeat(200) }) + line({ t: "y".repeat(200) }) + line({ t: A }));
+  await writeFile(s.tp, line({ t: "x".repeat(200) }) + line({ t: "y".repeat(200) }) + line({ name: "mcp__bitloops__status", t: A }));
   await run(s.input, { ...s.c, pieceBytes: 256 });
   const ps = [...s.g.pieces.values()].sort((a, b) => a.offset - b.offset);
   assert.ok(ps.length >= 2);
@@ -235,7 +255,7 @@ test("a 202 keeps the cursor: the piece waits under A, then lands once B appears
   t.after(s.g.stop);
   const A = "ses_4f7Kq9TzW2mB8xNc3RhP", B = "ses_9zZ8yY7xX6wW5vV4uU3t";
   s.g.st.noOrg.add(A);
-  await writeFile(s.tp, line({ t: A }));
+  await writeFile(s.tp, line({ name: "mcp__bitloops__status", t: A }));
   const r = await run(s.input, s.c);
   assert.equal(r.sent, 0);
   assert.match(r.note ?? "", /202/);
