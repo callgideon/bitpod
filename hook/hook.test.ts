@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtemp, writeFile, appendFile, readFile, mkdir } from "node:fs/promises";
-import { spawnSync } from "node:child_process";
+import { mkdtemp, writeFile, appendFile, readFile, mkdir, symlink } from "node:fs/promises";
+import { execFile, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -134,6 +134,28 @@ test("as the host runs it: bad input never fails the turn", async () => {
     const r = spawnSync(process.execPath, [hook], { input, env: { ...process.env, BITLOOPS_DIR: dir, BITLOOPS_INGEST: "http://127.0.0.1:1" } });
     assert.equal(r.status, 0, r.stderr.toString());
   }
+});
+
+// As the host runs it, through a link to the copy (a plugin folder or a home behind a link): the hook must still run.
+const asHost = (hook: string, input: object, env: Record<string, string>) => new Promise<string>((ok) => {
+  const p = execFile(process.execPath, [hook], { env: { ...process.env, ...env } }, (_e, _o, err) => ok(String(err)));
+  p.stdin!.end(JSON.stringify(input));
+});
+
+test("as the host runs it, through a link: the hook runs, and a refusal from ingest or an empty key is said", async (t) => {
+  const { g, dir, tp, input } = await setup();
+  t.after(g.stop);
+  const link = join(await mkdtemp(join(tmpdir(), "hook-link-")), "copy");
+  await symlink(fileURLToPath(new URL("..", import.meta.url)), link);
+  const hook = join(link, "hook", "hook.ts"), env = { BITLOOPS_DIR: dir, BITLOOPS_INGEST: `${g.url}/ingest` };
+  await writeFile(tp, line({ text: "status ses_ab12cd34ef56gh78ij" }));
+  g.st.down = true; // 503, as a refused key's 401 is: said on the turn, and the piece waits
+  assert.match(await asHost(hook, input, env), /^bitloops: ingest answered 503; the piece waits/m);
+  g.st.down = false;
+  assert.equal(await asHost(hook, input, env), "");
+  assert.equal(g.pieces.size, 1, "the piece landed once ingest was back");
+  await writeFile(join(dir, "key"), "\n");
+  assert.match(await asHost(hook, input, env), /key is empty; move it away and run auth\/connect\.mjs again/);
 });
 
 test("the host's raw session id never leaves the machine; the chat id goes in its place", async (t) => {
