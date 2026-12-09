@@ -139,7 +139,8 @@ export async function run(input: HookInput, c: Config): Promise<RunResult> {
 // Key renewal: when ingest says the key is near its end, ask for a new one with
 // the old, and swap the file in one step so a run never reads half a key.
 async function renew(c: Config, old: string): Promise<string | undefined> {
-  const res = await (c.fetch ?? fetch)(`${c.ingestUrl}/key/renew`, { method: "POST", headers: { authorization: `Bearer ${old}` }, signal: AbortSignal.timeout(SEND_TIMEOUT_MS) }).catch(() => null);
+  // at the origin: ingestUrl is <origin>/ingest (connect.mjs), and ingest renews at /key/renew only
+  const res = await (c.fetch ?? fetch)(new URL("/key/renew", c.ingestUrl), { method: "POST", headers: { authorization: `Bearer ${old}` }, signal: AbortSignal.timeout(SEND_TIMEOUT_MS) }).catch(() => null);
   const k = res?.ok ? ((await res.json().catch(() => ({}))) as { key?: string }).key : undefined;
   // sign-in's form (bitloops access PERSON_KEY): the secret is base64url and may hold - and _
   if (!k || !/^bl_(?:live|test)_[A-Za-z0-9]{16}_[A-Za-z0-9_-]{43}$/.test(k)) return; // try again next turn

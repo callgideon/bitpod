@@ -18,6 +18,7 @@ async function ingest() {
     let raw = "";
     for await (const c of req) raw += c;
     if (st.down) { res.writeHead(503).end(); return; }
+    if (req.url !== "/key/renew" && req.url !== "/ingest/chat") { res.writeHead(403).end(); return; } // as ingest: renewal at the origin only
     if (req.url === "/key/renew") { st.renewed++; res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ key: "bl_test_2123456789abcdef_Nn2-_yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy" })); return; }
     const p = JSON.parse(raw) as Piece;
     // core draft 33: the latest session has no org yet: nothing is stored, 202
@@ -37,7 +38,7 @@ async function setup() {
   const dir = await mkdtemp(join(tmpdir(), "hook-"));
   await writeFile(join(dir, "key"), "bl_test_k1_secret\n");
   const tp = join(dir, "transcript.jsonl");
-  const c: Config = { dir, ingestUrl: g.url };
+  const c: Config = { dir, ingestUrl: `${g.url}/ingest` }; // as connect.mjs saves it
   return { g, dir, tp, c, input: { session_id: "host-session-1234", transcript_path: tp } };
 }
 const line = (o: object) => JSON.stringify(o) + "\n";
