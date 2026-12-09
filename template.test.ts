@@ -24,9 +24,16 @@ test("the skill file: name and description only in its header; no number; names 
   const head = /^---\n([\s\S]*?)\n---\n/.exec(t)?.[1] ?? "";
   assert.deepEqual(head.split("\n").map((l) => l.split(":")[0]), ["name", "description", "version"]);
   assert.match(head, /\nversion: \d+\.\d+\.\d+$/);
-  assert.ok(!/[0-9]/.test(t.replace(/^version: .*$/m, "")), "a number in the skill file outside its version line");
+  // twice: Claude Code shows its agent the body and not the header
+  const version = /\nversion: (.*)$/.exec(head)![1]!;
+  assert.ok(t.includes(`This file is version ${version}.`), "the body's version is not the header's");
+  assert.ok(!/[0-9]/.test(t.replaceAll(version, "")), "a number in the skill file other than its version");
   const tools = new Set([...read("profile/tools/core.md").matchAll(/`([a-z_]+)`/g)].map((m) => m[1]));
   for (const [, w] of t.matchAll(/`([a-z]+_[a-z_]+|status)`/g)) assert.ok(tools.has(w), `${w} is not a core tool`);
+});
+
+test("the skill file stands alone: it sends nobody to another document of this repository", () => {
+  assert.doesNotMatch(read("profile/skills/bitloops/SKILL.md"), /[\w/-]+\.md\b/);
 });
 
 test("the Claude Code package: the skill, the server entry with the key read from its file, the hook", () => {
