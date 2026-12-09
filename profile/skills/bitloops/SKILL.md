@@ -1,22 +1,42 @@
 ---
 name: bitloops
 description: Connect this coding agent to bitloops and follow its steps. Use when the person asks to set up, start, continue or check bitloops, or names a bitloops workspace.
-version: 0.1.1
+version: 0.1.2
 ---
 
 # bitloops
 
-The bitloops server is at `${BITLOOPS_SERVER}` (filled in when this file is served). This file is version 0.1.1.
+The bitloops server is at `${BITLOOPS_SERVER}` (filled in when this file is served). This file is version 0.1.2.
 
 ## Connect
 
-- On Claude Code, install the bitloops plugin if it is not installed: it carries this file, the server entry and the hook. Without the plugin, add the server: `claude mcp add --transport http bitloops ${BITLOOPS_SERVER}`, then run `/mcp` and sign in in the browser.
-- On Codex, add the server if it is not there: `codex mcp add bitloops --url ${BITLOOPS_SERVER} --bearer-token-env-var BITLOOPS_KEY`. The key must be in the environment variable `BITLOOPS_KEY`. If it is unset and `~/.bitloops/key` is there, ask the person to add this line to their shell profile, open a new terminal and start Codex again, then stop: `alias codex='BITLOOPS_KEY="$(cat ~/.bitloops/key)" codex'`. Codex skips the server without an error while it is unset. A person with no key yet cannot get one from Codex until the sign-in pages ship; until then the bitloops team gives them the key command.
-- The chat of a bitloops session is sent to bitloops by a hook, from the chat's start and with secrets removed on this machine. Tell the person that in one line before the first tool call.
-  - With the plugin on Claude Code, the hook is installed already.
-  - With a copy of the bitloops template on this machine, add a `Stop` hook that runs `node <the copy>/hook/hook.ts`: on Claude Code in `~/.claude/settings.json`; on Codex in `~/.codex/hooks.json`, where the person must then trust it with `/hooks`.
-  - With this file alone there is no hook to install. Tell the person that this chat is not sent, and go on.
-- Call `key_setup` if there is no key at `~/.bitloops/key`, and give the person the one command it returns. Never ask for the key, print it or put it in the chat.
+Every host signs in with a key in `~/.bitloops/key`. Never ask for the key, print it or put it in the chat.
+
+**No key file yet.** Get one, with the person's yes:
+
+- Fetch the script into a new temporary folder, never into the person's project: `d=$(mktemp -d) && curl -fsS -o "$d/connect.mjs" ${BITLOOPS_ORIGIN}/start/connect.mjs && echo "$d"`
+- Check it with `sha256sum` or `shasum -a 256`. Its SHA-256 must be `0f8b80f967269a4f8dc88b1e79fc3d8be3c4a71cc8bef3fa85f1eebde3552f8f`. If it is not, do not run it: remove that folder, tell the person and stop.
+- Run `node <that folder>/connect.mjs ${BITLOOPS_SERVER}` in the background, since it waits. Show the person the link and the code it prints at once: they sign in, type the code and approve. It then saves the key and ends. Remove that folder.
+
+**Add the server,** if it is not there, then ask the person to start the host again:
+
+- Claude Code with the bitloops plugin: it is there already.
+- Claude Code without the plugin:
+
+```sh
+claude mcp add-json -s user bitloops "$(cat <<'JSON'
+{"type":"http","url":"${BITLOOPS_SERVER}","headersHelper":"printf '{\"Authorization\":\"Bearer %s\"}' \"$(cat ~/.bitloops/key)\""}
+JSON
+)"
+```
+
+- Codex: `codex mcp add bitloops --url ${BITLOOPS_SERVER} --bearer-token-env-var BITLOOPS_KEY`. It takes the key from that variable only, and skips the server without an error while it is unset. So ask the person to add this line to their shell profile and open a new terminal: `alias codex='BITLOOPS_KEY="$(cat ~/.bitloops/key)" codex'`.
+
+**The hook** sends the chat of a bitloops session to bitloops, from the chat's start and with secrets removed on this machine. Before the first tool call, find out whether it is installed, and tell the person in one line whether this chat is sent:
+
+- It is installed if the bitloops plugin is, or if a `Stop` hook that runs `hook/hook.ts` is in `~/.claude/settings.json` or the project's `.claude/settings.json` (Claude Code), or in `~/.codex/hooks.json` (Codex, where the person must also have trusted it with `/hooks`).
+- If it is not, and a copy of the bitloops template is on this machine, add a `Stop` hook there that runs `node <the copy>/hook/hook.ts`.
+- If there is no copy either, this chat is not sent. Say so and go on.
 
 ## Work
 

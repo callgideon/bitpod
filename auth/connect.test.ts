@@ -1,9 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { connect } from "./connect.ts";
+import { connect } from "./connect.mjs";
 
 const server = (polls: object[]) => (async (u: string | URL | Request) =>
   Response.json(String(u).endsWith("/poll") ? polls.shift() : { link: "https://bitloops.test/signin/approve", code: "ABCDEFGH", secret: "made-up" })) as typeof fetch;
@@ -26,4 +27,11 @@ test("a no, an ended code and a plain http address save nothing", async () => {
   await assert.rejects(connect("https://bitloops.test", { ...d, fetch: server([{ state: "gone" }]) }), /ended/);
   await assert.rejects(connect("http://bitloops.test", d), /https/);
   assert.ok(!existsSync(dir));
+});
+
+test("started through a linked folder, as macOS's temporary ones are, it runs", () => {
+  const link = join(mkdtempSync(join(tmpdir(), "connect-")), "link");
+  symlinkSync(import.meta.dirname, link);
+  const r = spawnSync(process.execPath, [join(link, "connect.mjs")], { encoding: "utf8" }); // no address: it says how to use it
+  assert.deepEqual([r.status, r.stderr], [1, "usage: node connect.mjs https://<server>\n"]);
 });
