@@ -3,7 +3,7 @@
 // The key is never printed. Plain JavaScript with no dependency: the Start page serves this one file as it is, and the skill
 // file holds its SHA-256, so any change here changes the hash there.
 // @ts-check
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -23,7 +23,7 @@ export async function connect(server, d) {
     if (!r.ok) throw new Error(a.error ?? `the server answered ${r.status}`);
     return a;
   };
-  const p = await post("/signin/pairing", { host: "claude-code", machine: hostname() });
+  const p = await post("/signin/pairing", { host: "coding-agent", machine: hostname() });
   say(`Open ${p.link}\nSign in, type this code, and say yes: ${p.code}\nWaiting...`);
   for (;;) {
     await new Promise((r) => setTimeout(r, d.waitMs ?? 3000));
@@ -38,6 +38,7 @@ export async function connect(server, d) {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href)
+// the real path: import.meta.url is one, and a temporary folder is often behind a link (macOS)
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href)
   connect(process.argv[2] ?? "", { dir: process.env.BITLOOPS_DIR ?? join(homedir(), ".bitloops") })
     .catch((e) => { console.error(e.message === "Invalid URL" ? "usage: node connect.mjs https://<server>" : e.message); process.exitCode = 1; });
