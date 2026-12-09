@@ -3,12 +3,13 @@
 // The key is never printed. Plain JavaScript with no dependency: the Start page serves this one file as it is, and the skill
 // file holds its SHA-256, so any change here changes the hash there.
 // @ts-check
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-/** @typedef {{ dir: string, fetch?: typeof fetch, waitMs?: number, say?: (line: string) => void }} Deps */
+/** @typedef {{ dir: string, fetch?: typeof fetch, waitMs?: number, say?: (line: string) => void, hostname?: () => string }} Deps */
 
 /** @param {string} server @param {Deps} d @returns {Promise<void>} */
 export async function connect(server, d) {
@@ -25,7 +26,13 @@ export async function connect(server, d) {
     if (!r.ok) throw Object.assign(new Error(a.error ?? `the server answered ${r.status}`), { retry: r.status >= 500 });
     return a;
   };
-  const p = await post("/signin/pairing", { host: "coding-agent", machine: hostname() });
+  // One name per install, kept in config.json: a key is one per person and machine name, so two machines that share a
+  // hostname would end each other's key. Connecting again here keeps the name, and so replaces this machine's own key.
+  const cfg = join(d.dir, "config.json");
+  /** @type {{ machine?: unknown }} */
+  const was = existsSync(cfg) ? (() => { try { return JSON.parse(readFileSync(cfg, "utf8")); } catch { return {}; } })() : {};
+  const machine = typeof was.machine === "string" && was.machine ? was.machine : `${(d.hostname ?? hostname)().slice(0, 50)}-${randomBytes(3).toString("hex")}`;
+  const p = await post("/signin/pairing", { host: "coding-agent", machine });
   say(`Open ${p.link}\nSign in, type this code, and say yes: ${p.code}\nWaiting...`);
   for (let failed = 0; ; ) {
     await new Promise((r) => setTimeout(r, d.waitMs ?? 3000));
@@ -42,7 +49,7 @@ export async function connect(server, d) {
     if (a.key) {
       mkdirSync(d.dir, { recursive: true, mode: 0o700 });
       writeFileSync(key, a.key, { mode: 0o600, flag: "wx" });
-      writeFileSync(join(d.dir, "config.json"), JSON.stringify({ ingest: `${at.origin}/ingest` }) + "\n", { mode: 0o600 });
+      writeFileSync(cfg, JSON.stringify({ ingest: `${at.origin}/ingest`, machine }) + "\n", { mode: 0o600 });
       return say(`Connected. The key is saved in ${key}.`);
     }
     if (a.state !== "waiting") throw new Error(a.state === "refused" ? "you said no in the browser; nothing was saved" : "the code has ended; run this again");
