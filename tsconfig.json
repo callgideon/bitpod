@@ -1,6 +1,14 @@
 {
   "extends": "./tsconfig.base.json",
-  "include": ["**/*.ts", "auth/connect.mjs"],
-  "compilerOptions": { "allowJs": true },
-  "exclude": ["node_modules"]
+  "include": [
+    "**/*.ts",
+    "auth/connect.mjs"
+  ],
+  "compilerOptions": {
+    "allowJs": true
+  },
+  "exclude": [
+    "node_modules",
+    "capture/dist"
+  ]
 }

@@ -1,0 +1,29 @@
+# The capture package as a tarball on a GitHub release of this repository, while the npm registry is not ours to use
+# (coordinator, 9 Dec). A tag capture-v<version> on main builds, checks and packs capture/ and attaches the .tgz. Nothing
+# goes to a registry: no npm token, no npm sign-in.
+name: capture-release
+on:
+  push:
+    tags: ["capture-v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - name: the tag names the package's version
+        run: test "${GITHUB_REF_NAME#capture-v}" = "$(node -p 'require("./capture/package.json").version')"
+      - name: pack
+        working-directory: capture
+        run: npm pack --pack-destination "$RUNNER_TEMP"
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/*.tgz --title "$GITHUB_REF_NAME" --notes "npm install <this release's .tgz URL>; imports stay @cambria-labs/capture"
