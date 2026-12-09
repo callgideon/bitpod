@@ -18,16 +18,27 @@ export async function connect(server, d) {
   if (existsSync(key)) throw new Error(`${key} is already there; to connect again, move it away first`);
   /** @param {string} path @param {object} body @returns {Promise<Record<string, string>>} */
   const post = async (path, body) => {
-    const r = await (d.fetch ?? fetch)(at.origin + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) });
+    const r = await (d.fetch ?? fetch)(at.origin + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20_000) })
+      .catch((e) => { throw Object.assign(new Error(`could not reach the server (${e.name})`), { retry: true }); });
     const a = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(a.error ?? `the server answered ${r.status}`);
+    // a 5xx is ours, not the person's: worth asking again
+    if (!r.ok) throw Object.assign(new Error(a.error ?? `the server answered ${r.status}`), { retry: r.status >= 500 });
     return a;
   };
   const p = await post("/signin/pairing", { host: "coding-agent", machine: hostname() });
   say(`Open ${p.link}\nSign in, type this code, and say yes: ${p.code}\nWaiting...`);
-  for (;;) {
+  for (let failed = 0; ; ) {
     await new Promise((r) => setTimeout(r, d.waitMs ?? 3000));
-    const a = await post("/signin/pairing/poll", { code: p.code, secret: p.secret });
+    let a;
+    try {
+      a = await post("/signin/pairing/poll", { code: p.code, secret: p.secret });
+      failed = 0;
+    } catch (e) {
+      // the network, a timeout or a 5xx: the code is kept on the server, so ask again (a restart, a blip), about five minutes at most
+      if (!(/** @type {{ retry?: boolean }} */ (e).retry) || ++failed >= 100) throw e;
+      if (failed === 1) say("The server did not answer; still waiting...");
+      continue;
+    }
     if (a.key) {
       mkdirSync(d.dir, { recursive: true, mode: 0o700 });
       writeFileSync(key, a.key, { mode: 0o600, flag: "wx" });
