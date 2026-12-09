@@ -4,6 +4,7 @@
 // ${BITLOOPS_SERVER}, filled in when a release serves the files.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 
 const OWNED = ["profile/skills/bitloops/SKILL.md", "AGENTS.md", "auth/README.md", "profile/profile.md", "profile/agent.md", ".claude-plugin/plugin.json",
@@ -27,7 +28,10 @@ test("the skill file: name and description only in its header; no number; names 
   // twice: Claude Code shows its agent the body and not the header
   const version = /\nversion: (.*)$/.exec(head)![1]!;
   assert.ok(t.includes(`This file is version ${version}.`), "the body's version is not the header's");
-  assert.ok(!/[0-9]/.test(t.replaceAll(version, "")), "a number in the skill file other than its version");
+  // and the hash of the script it has the agent run
+  const hash = createHash("sha256").update(readFileSync("auth/connect.mjs")).digest("hex");
+  assert.ok(t.includes(`must be \`${hash}\``), `the script's hash is now ${hash}`);
+  assert.ok(!/[0-9]/.test([version, hash, "SHA-256", "sha256sum", "shasum -a 256"].reduce((x, y) => x.replaceAll(y, ""), t)), "another number in the skill file");
   const tools = new Set([...read("profile/tools/core.md").matchAll(/`([a-z_]+)`/g)].map((m) => m[1]));
   for (const [, w] of t.matchAll(/`([a-z]+_[a-z_]+|status)`/g)) assert.ok(tools.has(w), `${w} is not a core tool`);
 });
@@ -61,5 +65,6 @@ test("the key helper sends no header without a key file, and the key with one", 
 test("fill: the address goes in only if it is https", async () => {
   const { fillServer } = await import("./fill.ts");
   assert.equal(fillServer("at ${BITLOOPS_SERVER}/mcp", "https://example.test/"), "at https://example.test/mcp");
+  assert.equal(fillServer("${BITLOOPS_ORIGIN}/start", "https://example.test/mcp"), "https://example.test/start");
   for (const bad of ["http://example.test", "https://u:p@example.test", "ftp://x"]) assert.throws(() => fillServer("x", bad), bad);
 });

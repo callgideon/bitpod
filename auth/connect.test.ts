@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { connect } from "./connect.ts";
+import { connect } from "./connect.mjs";
 
 const server = (polls: object[]) => (async (u: string | URL | Request) =>
   Response.json(String(u).endsWith("/poll") ? polls.shift() : { link: "https://bitloops.test/signin/approve", code: "ABCDEFGH", secret: "made-up" })) as typeof fetch;
