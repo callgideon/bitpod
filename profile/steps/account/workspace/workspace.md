@@ -25,7 +25,7 @@ Only an admin whose org has no workspace is asked, in one question: which produc
    - One: it is chosen for the person.
    - Several: ask which one and pass it to `status`.
    - None, and the person is not an admin: tell them to ask an admin of the org to create one, and stop here.
-2. None, and the person is an admin: ask the question, propose a short name (lowercase letters, digits and dashes), and call `workspace_create` with the org and that name. If it answers that the name is taken, propose another short name and ask the person once more.
+2. None, and the person is an admin: ask the question, propose a short name (2 to 40 lowercase letters, digits and dashes, starting and ending with a letter or digit), and call `workspace_create` with the org and that name. If it answers that the name is taken, propose another short name and ask the person once more.
 3. The answer gives the workspace's id. Call `status` with `workspace` set to that id: a new workspace starts only when a call names it. Tell the person it is starting. If the answer says to retry, wait that long and make the same call again.
 4. When `status` shows the workspace running, it hands out the workspace's first step with its text and a run id. This step is done: follow that one.
 
