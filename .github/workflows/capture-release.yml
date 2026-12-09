@@ -1,5 +1,5 @@
 # The capture package as a tarball on a GitHub release of this repository, while the npm registry is not ours to use
-# (coordinator, 9 Dec). A tag capture-v<version> on main builds, checks and packs capture/ and attaches the .tgz. Nothing
+# (coordinator, 9 Dec). A tag capture-v<version> on a commit of main (any other is refused) builds, checks and packs capture/ and attaches the .tgz. Nothing
 # goes to a registry: no npm token, no npm sign-in.
 name: capture-release
 on:
@@ -12,6 +12,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: the tag is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - uses: actions/setup-node@v4
         with:
           node-version: 22
