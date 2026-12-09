@@ -116,7 +116,7 @@ test("the proxy hook: the fields the call gives, in FORMATS.md names; reply and 
   assert.doesNotThrow(() => captureExchange({ capture: () => { throw new Error("x"); } }, { url: "", request: "", started_at: 0, ended_at: 0 }));
 });
 
-test("one package: @bitpod/capture exports the sender beside the hook and the snippet", async () => {
+test("one package: @cambria-labs/capture exports the sender beside the hook and the snippet", async () => {
   const pkg = await import("./index.ts");
   for (const name of ["Sender", "startShipper", "wrapFetch", "captureExchange"]) assert.equal(typeof (pkg as any)[name], "function", name);
 });

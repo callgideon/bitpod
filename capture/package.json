@@ -1,9 +1,16 @@
 {
-  "name": "@bitpod/capture",
+  "name": "@cambria-labs/capture",
   "version": "0.1.0",
-  "private": true,
+  "description": "Capture each model call as one request line, spool it on your disk and ship it. No dependencies.",
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "git+https://github.com/callgideon/bitpod.git", "directory": "capture" },
   "type": "module",
   "engines": { "node": ">=22.18" },
-  "exports": { ".": "./src/index.ts" },
-  "scripts": { "test": "node --test \"src/**/*.test.ts\"" }
+  "exports": { ".": { "types": "./dist/capture/src/index.d.ts", "default": "./dist/capture/src/index.js" } },
+  "files": ["dist", "README.md"],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
+    "test": "node --test \"src/**/*.test.ts\""
+  }
 }
