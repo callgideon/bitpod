@@ -29,6 +29,24 @@ test("a no, an ended code and a plain http address save nothing", async () => {
   assert.ok(!existsSync(dir));
 });
 
+test("a poll that fails on our side (the network, a 5xx) is asked again; a 4xx is not", async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "connect-")), ".bitloops"), said: string[] = [];
+  const answers: (object | number | Error)[] = [{ state: "waiting" }, new TypeError("fetch failed"), 500, 503, { key: "made-up-key" }];
+  const flaky = (async (u: string | URL | Request) => {
+    if (!String(u).endsWith("/poll")) return Response.json({ link: "https://bitloops.test/signin/approve", code: "ABCDEFGH", secret: "made-up" });
+    const next = answers.shift()!;
+    if (next instanceof Error) throw next;
+    return typeof next === "number" ? Response.json({ error: "internal error" }, { status: next }) : Response.json(next);
+  }) as typeof fetch;
+  await connect("https://bitloops.test", { dir, waitMs: 1, say: (l: string) => void said.push(l), fetch: flaky });
+  assert.equal(readFileSync(join(dir, "key"), "utf8"), "made-up-key");
+  assert.equal(said.filter((l) => l.includes("did not answer")).length, 1, "said once");
+  const dir2 = join(mkdtempSync(join(tmpdir(), "connect-")), ".bitloops");
+  const bad = (async (u: string | URL | Request) => String(u).endsWith("/poll") ? Response.json({ error: "bad request" }, { status: 400 })
+    : Response.json({ link: "x", code: "C", secret: "s" })) as typeof fetch;
+  await assert.rejects(connect("https://bitloops.test", { dir: dir2, waitMs: 1, say: () => {}, fetch: bad }), /bad request/);
+});
+
 test("started through a linked folder, as macOS's temporary ones are, it runs", () => {
   const link = join(mkdtempSync(join(tmpdir(), "connect-")), "link");
   symlinkSync(import.meta.dirname, link);

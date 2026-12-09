@@ -1,12 +1,12 @@
 ---
 name: bitloops
 description: Connect this coding agent to bitloops and follow its steps. Use when the person asks to set up, start, continue or check bitloops, or names a bitloops workspace.
-version: 0.1.3
+version: 0.1.4
 ---
 
 # bitloops
 
-The bitloops server is at `${BITLOOPS_SERVER}` (filled in when this file is served). This file is version 0.1.3.
+The bitloops server is at `${BITLOOPS_SERVER}` (filled in when this file is served). This file is version 0.1.4.
 
 ## Connect
 
@@ -15,7 +15,7 @@ Every host signs in with a key in `~/.bitloops/key`. Never ask for the key, prin
 **No key file yet.** Get one, with the person's yes:
 
 - Fetch the script into a new temporary folder, never into the person's project: `d=$(mktemp -d) && curl -fsS -o "$d/connect.mjs" ${BITLOOPS_ORIGIN}/start/connect.mjs && echo "$d"`
-- Check it with `sha256sum` or `shasum -a 256`. Its SHA-256 must be `0f8b80f967269a4f8dc88b1e79fc3d8be3c4a71cc8bef3fa85f1eebde3552f8f`. If it is not, do not run it: remove that folder, tell the person and stop.
+- Check it with `sha256sum` or `shasum -a 256`. Its SHA-256 must be `47e051f645fb7adfe4307d884b9d2893ef2689b4403d395e086a5eed740394dc`. If it is not, do not run it: remove that folder, tell the person and stop.
 - Run `node <that folder>/connect.mjs ${BITLOOPS_SERVER}` in the background, since it waits. Show the person the link and the code it prints at once: they sign in, type the code and approve. It then saves the key and ends. Remove that folder.
 
 **Add the server,** if it is not there, then ask the person to start the host again:
