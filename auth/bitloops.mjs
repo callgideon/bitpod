@@ -107,7 +107,8 @@ export async function run(argv, d) {
   }
   if (cmd === "status")
     return { server: at.origin, key: existsSync(join(d.dir, "key")), machine: cfg.machine ?? null, status: await call("status", { host: "cli" }) };
-  if (cmd === "tools") return (await rpc("tools/list", {}))?.tools ?? [];
+  // the login's session goes with the list, so a server that lists per session kind shows a cli login its own tools
+  if (cmd === "tools") { const session = o.session ?? env.BITLOOPS_SESSION ?? read("session"); return (await rpc("tools/list", session ? { session } : {}))?.tools ?? []; }
   if (cmd === "call") {
     if (!arg) throw new Fail("no tool name", "bitloops tools lists them; then bitloops call <tool> --json '{...}'");
     let args;

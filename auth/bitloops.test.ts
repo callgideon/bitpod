@@ -21,7 +21,7 @@ function fake(seen: Seen[]) {
     if (path === "/mcp") {
       if (headers.get("authorization") !== "Bearer made-up-key") return Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32001, message: "sign in" } }, { status: 401 });
       const rpc = JSON.parse(body), a = rpc.params?.arguments ?? {};
-      if (rpc.method === "tools/list") return Response.json({ jsonrpc: "2.0", id: 1, result: { tools: [{ name: "status" }, { name: "report" }] } });
+      if (rpc.method === "tools/list") return Response.json({ jsonrpc: "2.0", id: 1, result: { tools: [{ name: "status" }, ...(rpc.params?.session === S ? [{ name: "report" }] : [])] } });
       const name = rpc.params.name;
       // status keeps a session it is given, else starts one; other tools need the login's (cli) session
       const text = name === "status" ? JSON.stringify({ session: a.session ?? OTHER, host: a.host })
