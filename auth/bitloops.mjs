@@ -117,7 +117,7 @@ export async function run(argv, d) {
     return call(arg, args);
   }
   if (cmd === "secret" && arg === "set") {
-    // a connection: stdin only, never argv or an env var; sent once to /secret under the login's person session, never
+    // a connection: stdin only, never argv or an env var; sent once to /mcp/secret under the login's person session, never
     // printed, and no answer of ours repeats it (loops-sys 23043)
     if (!o.ws || !o.source) throw new Fail("no --ws or --source", "bitloops secret set --ws <workspace> --source <name>, with the connection on stdin");
     const session = o.session ?? env.BITLOOPS_SESSION ?? read("session"), key = read("key");
@@ -125,11 +125,13 @@ export async function run(argv, d) {
     const connection = d.stdin ? (await d.stdin()).replace(/\r?\n$/, "") : "";
     if (!connection) throw new Fail("no connection on stdin", "pipe the connection in: bitloops secret set ... < file");
     if (Buffer.byteLength(connection) > 16 * 1024) throw new Fail("the connection is over 16 KB", "send only the connection itself");
-    const r = await send("/secret", { "content-type": "application/json", authorization: `Bearer ${key}` }, JSON.stringify({ ws: o.ws, name: o.source, connection, session }));
+    // the router's /mcp/secret (b-stores2 #2285): the session in its own header, the answer {saved} or {saved: false, next}
+    const r = await send("/mcp/secret", { "content-type": "application/json", authorization: `Bearer ${key}`, "x-bitloops-session": session },
+      JSON.stringify({ ws: o.ws, name: o.source, connection }));
     const a = await r.json().catch(() => ({}));
-    if (r.ok && (a.ok === true || a.saved === true)) return { saved: true, ws: o.ws, source: o.source };
-    if (r.status === 401) throw new Fail("the server does not know this key or session", LOGIN);
-    throw new Fail(a.error ?? `the server answered ${r.status}`, a.next ?? "read the error: it says what to do");
+    if (r.ok && a.saved === true) return { saved: true, ws: o.ws, source: o.source };
+    if (r.status === 401 && !a.next) throw new Fail("the server does not know this key or session", LOGIN);
+    throw new Fail(`not saved (${r.status})`, a.next ?? "try again in a minute");
   }
   throw new Fail(`unknown command ${[cmd, arg].filter(Boolean).join(" ") || "(none)"}`, "one of: login, approve, status, tools, call, secret set");
 }

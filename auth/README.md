@@ -23,6 +23,6 @@ The server's address is filled in when a release serves these files, and only an
 | `status` | This machine's state and the `status` tool, on the login's session. |
 | `tools` | The tools this key may call. |
 | `call <tool> --json '{...}'` | Calls a tool on the login's session, or `--session` / `BITLOOPS_SESSION`. |
-| `secret set --ws W --source NAME` | A data source's connection, read from stdin only (16 KB at most), sent to `/secret` under the login's session. Never printed. |
+| `secret set --ws W --source NAME` | A data source's connection, read from stdin only (16 KB at most), sent to `/mcp/secret` under the login's session. Never printed. |
 
 Only an https address is accepted (or localhost), since the password and the key go to it. `--json` puts a tool's arguments on the command line, where other programs on the machine can read them: never put a secret (a provider key, a connection string) there.
