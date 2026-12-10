@@ -1,24 +1,23 @@
 #!/usr/bin/env node
 // The bitloops CLI: the whole platform for an agent, with no browser. JSON on stdout; on a failure
 // {"error", "next"} on stdout and exit 1, where next says what to do now. Plain JavaScript with no dependency, beside
-// connect.mjs, which it uses for the pairing itself (so the key is saved by the same rules and never printed).
+// connect.mjs; the key is saved by the same rules (0600, never overwritten) and never printed.
 //   bitloops login --email E [--server U]     password from BITLOOPS_PASSWORD or stdin, never the command line
 //   bitloops login --key-file F [--server U]  a key you already have
-//   bitloops approve <code> [--email E]       says yes to another machine's code: with this machine's key, else the password
+//   bitloops approve <code>                   says yes to another machine's code, under this login's session
 //   bitloops status [--session S]             this machine's state and the status tool
 //   bitloops tools                            the tools this key may call
 //   bitloops call <tool> [--json '{...}'] [--session S]
-// --session (or BITLOOPS_SESSION) reuses a session; else the one the last status returned, kept in ~/.bitloops/session.
+// --session (or BITLOOPS_SESSION) picks a session; else the login's, kept in ~/.bitloops/session.
 // @ts-check
-import { randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { connect } from "./connect.mjs";
 
-/** @typedef {{ dir: string, env?: Record<string, string | undefined>, fetch?: typeof fetch, stdin?: () => Promise<string>, waitMs?: number }} Deps */
+/** @typedef {{ dir: string, env?: Record<string, string | undefined>, fetch?: typeof fetch, stdin?: () => Promise<string>, hostname?: () => string }} Deps */
 
 class Fail extends Error {
   /** @param {string} error @param {string} next */
@@ -42,27 +41,20 @@ export async function run(argv, d) {
   /** @param {string} path @param {Record<string, string>} headers @param {string} body */
   const send = (path, headers, body) => f(at.origin + path, { method: "POST", headers, body, redirect: "manual", signal: AbortSignal.timeout(30_000) })
     .catch((e) => { throw new Fail(`could not reach ${at.origin} (${e.name})`, "check the address and the network, then run it again"); });
-  const form = (cookie = "") =>
-    ({ "content-type": "application/x-www-form-urlencoded", origin: at.origin, ...(cookie && { cookie }) });
-
-  // email and password -> a browser session's cookie, held in memory only
-  const signIn = async () => {
+  // bitloops login: the password check of the browser's sign-in, answered as JSON with this machine's key and a cli
+  // session, the one kind of session that skips the chat lock (loops-sys 21997, b-access #2171)
+  const login = async () => {
     if (!o.email) throw new Fail("no --email", LOGIN);
     const password = env.BITLOOPS_PASSWORD ?? (d.stdin ? (await d.stdin()).replace(/\r?\n$/, "") : "");
     if (!password) throw new Fail("no password", "set BITLOOPS_PASSWORD or pipe the password on stdin");
-    const r = await send("/signin/password", form(), new URLSearchParams({ email: o.email, password, next: "/" }).toString());
-    const cookie = r.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
-    if (r.status === 303 && cookie) return cookie;
+    // one name per install, kept in config.json, as connect.mjs does: a key is one per person and machine name
+    const machine = typeof cfg.machine === "string" && cfg.machine ? cfg.machine : `${(d.hostname ?? hostname)().slice(0, 50)}-${randomBytes(3).toString("hex")}`;
+    const r = await send("/signin/cli", { "content-type": "application/x-www-form-urlencoded" }, new URLSearchParams({ email: o.email, password, machine }).toString());
+    const a = await r.json().catch(() => ({}));
     if (r.status === 429) throw new Fail("too many sign-in tries", "wait an hour, then run it again");
-    if (r.status === 401) throw new Fail("that email and password do not match", "check both; ask your bitloops contact if the account is new");
-    throw new Fail(`sign-in answered ${r.status}`, "try again in a minute");
-  };
-  const approve = async (/** @type {string} */ cookie, /** @type {string} */ code) => {
-    const r = await send("/signin/approve", form(cookie), new URLSearchParams({ request_id: randomUUID(), code, answer: "yes" }).toString());
-    const page = await r.text();
-    if (r.ok && page.includes("Approved.")) return;
-    if (r.status === 429) throw new Fail("too many approve tries", "wait an hour, then run it again");
-    throw new Fail(`code ${code} was not approved (${r.status})`, "the code is unknown, used or ended: start a new one");
+    if (!r.ok || typeof a.key !== "string" || typeof a.session !== "string")
+      throw new Fail(a.error ?? `sign-in answered ${r.status}`, r.status === 401 ? "check the email and password; bitloops is invite-only, so a new person needs an invite" : "try again in a minute");
+    return { key: a.key, session: a.session, machine };
   };
 
   // one MCP request with this machine's key
@@ -81,7 +73,7 @@ export async function run(argv, d) {
   };
   const call = async (/** @type {string} */ name, /** @type {Record<string, unknown>} */ args) => {
     const session = o.session ?? env.BITLOOPS_SESSION ?? read("session");
-    const res = await rpc("tools/call", { name, arguments: { ...(session && name !== "status" && { session }), ...args } });
+    const res = await rpc("tools/call", { name, arguments: { ...(session && { session }), ...args } });
     const said = (res?.content ?? []).map((/** @type {{ text?: string }} */ c) => c.text ?? "").join("\n");
     if (res?.isError) throw new Fail(said || "the tool refused", "read the error: it says what to do");
     // a status names the session the next calls use
@@ -91,8 +83,8 @@ export async function run(argv, d) {
   };
 
   if (cmd === "login") {
+    if (existsSync(join(d.dir, "key"))) throw new Fail(`${join(d.dir, "key")} is already there`, "move it away first to log in again");
     if (o["key-file"]) {
-      if (existsSync(join(d.dir, "key"))) throw new Fail(`${join(d.dir, "key")} is already there`, "move it away first to log in again");
       const key = readFileSync(o["key-file"], "utf8").trim();
       await rpc("tools/list", {}, key); // known to the server before anything is saved, or the 401's next is said
       mkdirSync(d.dir, { recursive: true, mode: 0o700 });
@@ -100,28 +92,18 @@ export async function run(argv, d) {
       writeFileSync(join(d.dir, "config.json"), JSON.stringify({ ...cfg, ingest: `${at.origin}/ingest` }) + "\n", { mode: 0o600 });
       return { logged_in: true, server: at.origin, key_file: join(d.dir, "key") };
     }
-    const cookie = await signIn();
-    // connect.mjs pairs as before; its code is approved here, in place of the person's yes in a browser
-    /** @type {typeof fetch} */
-    const pairing = async (u, init) => {
-      // a login's pairing is host cli: the server makes it a cli session only for a password-grant login (loops-sys, 22029)
-      const pairStart = String(u).endsWith("/signin/pairing");
-      const r = await f(u, pairStart ? { ...init, body: JSON.stringify({ ...JSON.parse(String(init?.body)), host: "cli" }) } : init);
-      if (!pairStart || !r.ok) return r;
-      const p = await r.json();
-      await approve(cookie, p.code);
-      return Response.json(p);
-    };
-    await connect(at.origin, { dir: d.dir, fetch: pairing, say: () => {}, waitMs: d.waitMs ?? 1000 })
-      .catch((e) => { throw e instanceof Fail ? e : new Fail(e.message, /already there/.test(e.message) ? "this machine has a key: bitloops status" : "run it again"); });
-    return { logged_in: true, server: at.origin, key_file: join(d.dir, "key") };
+    const got = await login();
+    mkdirSync(d.dir, { recursive: true, mode: 0o700 });
+    writeFileSync(join(d.dir, "key"), got.key, { mode: 0o600, flag: "wx" });
+    writeFileSync(join(d.dir, "session"), got.session + "\n", { mode: 0o600 });
+    writeFileSync(join(d.dir, "config.json"), JSON.stringify({ ...cfg, ingest: `${at.origin}/ingest`, machine: got.machine }) + "\n", { mode: 0o600 });
+    return { logged_in: true, server: at.origin, key_file: join(d.dir, "key"), session: got.session };
   }
   if (cmd === "approve") {
-    if (!arg) throw new Fail("no code", "bitloops approve <the code the other machine printed> --email <you>");
-    // with this machine's key: the pair_approve tool (loops-sys, 22029); the password only where there is no key yet
-    if (existsSync(join(d.dir, "key")) && !o.email) return { approved: arg, by: "key", result: await call("pair_approve", { pairing: arg }) };
-    await approve(await signIn(), arg);
-    return { approved: arg, by: "password" };
+    if (!arg) throw new Fail("no code", "bitloops approve <the code the other machine printed>");
+    // a person's session only: the login's, never a paired machine's key alone (loops-sys 22154)
+    if (!(o.session ?? env.BITLOOPS_SESSION ?? read("session"))) throw new Fail("no login session on this machine", LOGIN);
+    return { approved: arg, result: await call("pair_approve", { code: arg }) };
   }
   if (cmd === "status")
     return { server: at.origin, key: existsSync(join(d.dir, "key")), machine: cfg.machine ?? null, status: await call("status", { host: "cli" }) };

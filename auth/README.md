@@ -13,17 +13,15 @@ The server's address is filled in when a release serves these files, and only an
 
 ## The CLI, for an agent with no browser
 
-`node auth/bitloops.mjs <command>` does everything above and the tools themselves, with JSON on stdout. On a failure it prints `{"error", "next"}` and exits 1; `next` says what to do now.
+`node auth/bitloops.mjs <command>` runs the platform with JSON on stdout. On a failure it prints `{"error", "next"}` and exits 1; `next` says what to do now.
 
 | Command | What it does |
 |---|---|
-| `login --email E [--server U]` | Signs in with the password from `BITLOOPS_PASSWORD` or stdin (never the command line), pairs this machine through `connect.mjs` and approves its own code. Same key rules as above. |
-| `login --key-file F` | Saves a key you already have, after the server says it knows it. |
-| `approve <code> [--email E]` | Says yes to another machine's code: with this machine's key through `pair_approve`, else with the password. |
-| `status` | This machine's state and the `status` tool; keeps the session id in `~/.bitloops/session`. |
+| `login --email E [--server U]` | `POST /signin/cli` with the password from `BITLOOPS_PASSWORD` or stdin (never the command line). Saves this machine's key (0600, never overwritten) and a `cli` session, the one session kind that skips the chat lock. |
+| `login --key-file F` | Saves a key you already have, after the server says it knows it. No `cli` session: tools wait on the chat lock. |
+| `approve <code>` | `pair_approve` under the login's session: says yes to another machine's code. A key alone cannot approve. |
+| `status` | This machine's state and the `status` tool, on the login's session. |
 | `tools` | The tools this key may call. |
-| `call <tool> --json '{...}'` | Calls a tool with the kept session, or `--session` / `BITLOOPS_SESSION`. |
-
-A login pairs as host `cli`. Per the loops-sys ruling (22029) the server lets such a session skip the chat lock only when a password login made it. Until the server does that, tools other than `status` wait for the chat, which only the hook sends; inside a hooked session, pass its id with `--session`.
+| `call <tool> --json '{...}'` | Calls a tool on the login's session, or `--session` / `BITLOOPS_SESSION`. |
 
 Only an https address is accepted (or localhost), since the password and the key go to it. `--json` puts a tool's arguments on the command line, where other programs on the machine can read them: never put a secret (a provider key, a connection string) there.
