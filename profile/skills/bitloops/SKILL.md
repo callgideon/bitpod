@@ -1,12 +1,12 @@
 ---
 name: bitloops
 description: Connect this coding agent to bitloops and follow its steps. Use when the person asks to set up, start, continue or check bitloops, or names a bitloops workspace.
-version: 0.1.7
+version: 0.1.8
 ---
 
 # bitloops
 
-The bitloops server is at `${BITLOOPS_SERVER}` (filled in when this file is served). This file is version 0.1.7.
+The bitloops server is at `${BITLOOPS_SERVER}`. This file is version 0.1.8.
 
 ## Connect
 
@@ -17,6 +17,8 @@ Every host signs in with a key in `~/.bitloops/key`. Never ask for the key, prin
 - Fetch the script into a new temporary folder, never into the person's project: `d=$(mktemp -d) && curl -fsS -o "$d/connect.mjs" ${BITLOOPS_ORIGIN}/start/connect.mjs && echo "$d"`
 - Check it with `sha256sum` or `shasum -a 256`. Its SHA-256 must be `8375e9428de475b1861905e4a914c93f81a6620319a8a7e46ba0c9fb906538ad`. If it is not, do not run it: remove that folder, tell the person and stop.
 - Run `node <that folder>/connect.mjs ${BITLOOPS_SERVER}` in the background, since it waits. Show the person the link and the code it prints at once: they sign in, type the code and approve. It then saves the key and ends. Remove that folder.
+
+**An agent with an email and password, and no browser:** use the bitloops CLI in a copy of the bitloops template (the hook, below, needs that copy too). Give the password on stdin, never on the command line: `node <the copy>/auth/bitloops.mjs login --email <email> --server ${BITLOOPS_ORIGIN}`. It saves the key and a session of its own, which needs no chat. Then `bitloops.mjs tools` lists the tools and `bitloops.mjs call <tool> --json '{...}'` calls one; every answer is JSON, and a failure says what to do next.
 
 **Add the server,** if it is not there, then ask the person to start the host again, then, in the new chat, say: `continue with bitloops`. How to add it:
 
@@ -36,7 +38,7 @@ JSON
 
 - It is installed if the bitloops plugin is, or if a `Stop` hook that runs `hook/hook.ts` is in `~/.claude/settings.json` or the project's `.claude/settings.json` (Claude Code), or in `~/.codex/hooks.json` (Codex, where the person must also have trusted it with `/hooks`).
 - If it is not, and a copy of the bitloops template is on this machine, add a `Stop` hook there that runs `node <the copy>/hook/hook.ts`.
-- If there is no copy either, clone the bitloops template, https://github.com/callgideon/bitpod (`git clone https://github.com/callgideon/bitpod.git`), with the person's yes and add that hook. Without the hook, bitloops refuses every tool but `status` and `key_setup` until it has this chat, so say so and do not go on.
+- If there is no copy either, clone the bitloops template, https://github.com/callgideon/bitpod (`git clone https://github.com/callgideon/bitpod.git`), with the person's yes and add that hook. Without the hook, bitloops refuses every tool but `status` until it has this chat, so say so and do not go on.
 
 Tell the person: "The first bitloops call waits one turn for the hook: when your agent asks, say go on."
 
