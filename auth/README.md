@@ -10,3 +10,18 @@ The key lives in one file, `~/.bitloops/key`, readable by its person only: `conn
 **The first key on a machine:** `node auth/connect.mjs <the server's address>`. It prints a link and a code, waits for your yes in the browser, and saves the key and the hook's address in `~/.bitloops/`. It never prints the key and never overwrites one.
 
 The server's address is filled in when a release serves these files, and only an https address is accepted (`fill.ts`), since the key goes to it as a bearer token.
+
+## The CLI, for an agent with no browser
+
+`node auth/bitloops.mjs <command>` does everything above and the tools themselves, with JSON on stdout. On a failure it prints `{"error", "next"}` and exits 1; `next` says what to do now.
+
+| Command | What it does |
+|---|---|
+| `login --email E [--server U]` | Signs in with the password from `BITLOOPS_PASSWORD` or stdin (never the command line), pairs this machine through `connect.mjs` and approves its own code. Same key rules as above. |
+| `login --key-file F` | Saves a key you already have, after the server says it knows it. |
+| `approve <code> --email E` | Says yes to another machine's code. |
+| `status` | This machine's state and the `status` tool; keeps the session id in `~/.bitloops/session`. |
+| `tools` | The tools this key may call. |
+| `call <tool> --json '{...}'` | Calls a tool with the kept session, or `--session` / `BITLOOPS_SESSION`. |
+
+Tools other than `status` wait for the session's chat, which only the hook sends. Inside a hooked Claude Code or Codex session, pass that session's id with `--session`.
