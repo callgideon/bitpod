@@ -21,13 +21,14 @@ function fake(seen: { path: string; headers: Headers; body: string }[]) {
       approved = headers.get("cookie") === "bl_s=c00kie" && form.get("code") === "ABCDEFGH" && form.get("answer") === "yes" && !!form.get("request_id");
       return new Response(approved ? "<p>Approved. Your machine now has its own key.</p>" : "<p>Step 1 of 2</p>");
     }
-    if (path === "/signin/pairing") return Response.json({ link: "https://bitloops.test/signin/approve", code: "ABCDEFGH", secret: "s" });
+    if (path === "/signin/pairing") return JSON.parse(body).host !== "cli" ? new Response(null, { status: 400 }) : Response.json({ link: "https://bitloops.test/signin/approve", code: "ABCDEFGH", secret: "s" });
     if (path === "/signin/pairing/poll") return Response.json(approved ? { key: "made-up-key" } : { state: "waiting" });
     if (path === "/mcp") {
       if (headers.get("authorization") !== "Bearer made-up-key") return Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32001, message: "sign in" } }, { status: 401 });
       const rpc = JSON.parse(body), a = rpc.params?.arguments ?? {};
       if (rpc.method === "tools/list") return Response.json({ jsonrpc: "2.0", id: 1, result: { tools: [{ name: "status" }, { name: "report" }] } });
-      const text = rpc.params.name === "status" ? JSON.stringify({ session: S, host: a.host })
+      const text = rpc.params.name === "pair_approve" ? JSON.stringify({ approved: a.pairing, session: a.session })
+        : rpc.params.name === "status" ? JSON.stringify({ session: S, host: a.host })
         : a.session === S ? JSON.stringify({ ok: true, ws: a.ws }) : "No session: call status first; it returns your session id.";
       return Response.json({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text }], isError: !text.startsWith("{") } });
     }
@@ -47,6 +48,8 @@ test("login by email and password approves its own code with no browser; status 
   assert.deepEqual(await run(["status"], d), { server: "https://bitloops.test", key: true, machine: JSON.parse(readFileSync(join(dir, "config.json"), "utf8")).machine, status: { session: S, host: "cli" } });
   assert.deepEqual(await run(["call", "report", "--json", '{"ws":"ws_1"}'], d), { ok: true, ws: "ws_1" });
   assert.deepEqual(await run(["tools"], d), [{ name: "status" }, { name: "report" }]);
+  // a paired machine approves another's code with its own key, no password
+  assert.deepEqual(await run(["approve", "ZYXWVUTS"], d), { approved: "ZYXWVUTS", by: "key", result: { approved: "ZYXWVUTS", session: S } });
   assert.ok(!seen.some((s) => s.path === "/mcp" && s.body.includes("pw")), "the password goes to sign-in only");
 });
 

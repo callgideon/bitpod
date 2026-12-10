@@ -4,7 +4,7 @@
 // connect.mjs, which it uses for the pairing itself (so the key is saved by the same rules and never printed).
 //   bitloops login --email E [--server U]     password from BITLOOPS_PASSWORD or stdin, never the command line
 //   bitloops login --key-file F [--server U]  a key you already have
-//   bitloops approve <code> --email E         says yes to another machine's code
+//   bitloops approve <code> [--email E]       says yes to another machine's code: with this machine's key, else the password
 //   bitloops status [--session S]             this machine's state and the status tool
 //   bitloops tools                            the tools this key may call
 //   bitloops call <tool> [--json '{...}'] [--session S]
@@ -102,8 +102,10 @@ export async function run(argv, d) {
     // connect.mjs pairs as before; its code is approved here, in place of the person's yes in a browser
     /** @type {typeof fetch} */
     const pairing = async (u, init) => {
-      const r = await f(u, init);
-      if (!String(u).endsWith("/signin/pairing") || !r.ok) return r;
+      // a login's pairing is host cli: the server makes it a cli session only for a password-grant login (loops-sys, 22029)
+      const pairStart = String(u).endsWith("/signin/pairing");
+      const r = await f(u, pairStart ? { ...init, body: JSON.stringify({ ...JSON.parse(String(init?.body)), host: "cli" }) } : init);
+      if (!pairStart || !r.ok) return r;
       const p = await r.json();
       await approve(cookie, p.code);
       return Response.json(p);
@@ -114,8 +116,10 @@ export async function run(argv, d) {
   }
   if (cmd === "approve") {
     if (!arg) throw new Fail("no code", "bitloops approve <the code the other machine printed> --email <you>");
+    // with this machine's key: the pair_approve tool (loops-sys, 22029); the password only where there is no key yet
+    if (existsSync(join(d.dir, "key")) && !o.email) return { approved: arg, by: "key", result: await call("pair_approve", { pairing: arg }) };
     await approve(await signIn(), arg);
-    return { approved: arg };
+    return { approved: arg, by: "password" };
   }
   if (cmd === "status")
     return { server: at.origin, key: existsSync(join(d.dir, "key")), machine: cfg.machine ?? null, status: await call("status", { host: "cli" }) };

@@ -19,9 +19,9 @@ The server's address is filled in when a release serves these files, and only an
 |---|---|
 | `login --email E [--server U]` | Signs in with the password from `BITLOOPS_PASSWORD` or stdin (never the command line), pairs this machine through `connect.mjs` and approves its own code. Same key rules as above. |
 | `login --key-file F` | Saves a key you already have, after the server says it knows it. |
-| `approve <code> --email E` | Says yes to another machine's code. |
+| `approve <code> [--email E]` | Says yes to another machine's code: with this machine's key through `pair_approve`, else with the password. |
 | `status` | This machine's state and the `status` tool; keeps the session id in `~/.bitloops/session`. |
 | `tools` | The tools this key may call. |
 | `call <tool> --json '{...}'` | Calls a tool with the kept session, or `--session` / `BITLOOPS_SESSION`. |
 
-Tools other than `status` wait for the session's chat, which only the hook sends. Inside a hooked Claude Code or Codex session, pass that session's id with `--session`.
+A login pairs as host `cli`. Per the loops-sys ruling (22029) the server lets such a session skip the chat lock only when a password login made it. Until the server does that, tools other than `status` wait for the chat, which only the hook sends; inside a hooked session, pass its id with `--session`.
