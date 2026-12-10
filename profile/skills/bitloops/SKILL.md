@@ -1,12 +1,12 @@
 ---
 name: bitloops
 description: Connect this coding agent to bitloops and follow its steps. Use when the person asks to set up, start, continue or check bitloops, or names a bitloops workspace.
-version: 0.1.8
+version: 0.1.9
 ---
 
 # bitloops
 
-The bitloops server is at `${BITLOOPS_SERVER}`. This file is version 0.1.8.
+The bitloops server is at `${BITLOOPS_SERVER}`. This file is version 0.1.9.
 
 ## Connect
 
@@ -18,7 +18,7 @@ Every host signs in with a key in `~/.bitloops/key`. Never ask for the key, prin
 - Check it with `sha256sum` or `shasum -a 256`. Its SHA-256 must be `8375e9428de475b1861905e4a914c93f81a6620319a8a7e46ba0c9fb906538ad`. If it is not, do not run it: remove that folder, tell the person and stop.
 - Run `node <that folder>/connect.mjs ${BITLOOPS_SERVER}` in the background, since it waits. Show the person the link and the code it prints at once: they sign in, type the code and approve. It then saves the key and ends. Remove that folder.
 
-**An agent with an email and password, and no browser:** use the bitloops CLI in a copy of the bitloops template (the hook, below, needs that copy too). Give the password on stdin, never on the command line: `node <the copy>/auth/bitloops.mjs login --email <email> --server ${BITLOOPS_ORIGIN}`. It saves the key and a session of its own, which needs no chat. Then `bitloops.mjs tools` lists the tools and `bitloops.mjs call <tool> --json '{...}'` calls one; every answer is JSON, and a failure says what to do next.
+**An agent with an email and password, and no browser:** use the bitloops CLI in a copy of the bitloops template (the hook, below, needs that copy too). Never ask for the password in the chat: ask the person to put it in a file only they can read, and give it on stdin, never on the command line: `node <the copy>/auth/bitloops.mjs login --email <email> --server ${BITLOOPS_ORIGIN}`. It saves the key and a session of its own, which needs no chat: a CLI login's tools do not wait for the hook. Then `bitloops.mjs tools` lists the tools and `bitloops.mjs call <tool> --json '{...}'` calls one; every answer is JSON, and a failure says what to do next.
 
 **Add the server,** if it is not there, then ask the person to start the host again, then, in the new chat, say: `continue with bitloops`. How to add it:
 
@@ -44,7 +44,9 @@ Tell the person: "The first bitloops call waits one turn for the hook: when your
 
 ## Work
 
-Call `status`, and with every call pass the versions: the skill's (this file's version, above), the package's (`version` in `.claude-plugin/plugin.json`, if the plugin is installed), the hook's (`HOOK_VERSION` in `hook/hook.ts`, if the hook is installed), and the host's name and version. It says who you are, which step is next and what that step asks. Do the step with the tools it names, then call `step_close`. Call `status` again for the next one.
+Call `status`, and with every call pass the versions as skill_version (this file's version, above), package_version (`version` in `.claude-plugin/plugin.json`, if the plugin is installed), hook_version (`HOOK_VERSION` in `hook/hook.ts`, if the hook is installed), host and host_version. It says who you are, your orgs and workspaces, which step is next and what that step asks.
+
+Work happens in a workspace: pass `workspace` (a `ws_` id from `status`'s `workspaces`) with every call. If there are several, ask the person which; if there is none, ask before `workspace_create`. The first call that names a new workspace starts it, which can take a minute or two: if that call times out, wait a minute and call `status` with the workspace again. Never make a second workspace because the first is slow. Do the step with the tools it names, then call `step_close`. Call `status` again for the next one.
 
 ## Rules
 
