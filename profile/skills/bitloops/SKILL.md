@@ -46,7 +46,7 @@ Tell the person: "The first bitloops call waits one turn for the hook: when your
 
 Call `status`, and with every call pass the versions as skill_version (this file's version, above), package_version (`version` in `.claude-plugin/plugin.json`, if the plugin is installed), hook_version (`HOOK_VERSION` in `hook/hook.ts`, if the hook is installed), host and host_version. It says who you are, your orgs and workspaces, which step is next and what that step asks.
 
-Work happens in a workspace: pass `workspace` (a `ws_` id from `status`'s `workspaces`) with every call. If there are several, ask the person which; if there is none, ask before `workspace_create`. The first call that names a new workspace starts it, which can take a minute or two: if that call times out, wait a minute and call `status` with the workspace again. Never make a second workspace because the first is slow. Do the step with the tools it names, then call `step_close`. Call `status` again for the next one.
+Work happens in a workspace: pass `workspace` (a `ws_` id from `status`'s `workspaces`) with every call that works in one. Never pass it with an account call (making a workspace, orgs, invites, keys, logins, pairing, the delete-all request): a call that names a workspace is answered there, and refuses those. If there are several, ask the person which; if there is none, ask before `workspace_create`. The first call that names a new workspace starts it, which can take a minute or two: if that call times out, wait a minute and call `status` with the workspace again. Never make a second workspace because the first is slow. Do the step with the tools it names, then call `step_close`. Call `status` again for the next one.
 
 ## Rules
 
