@@ -36,6 +36,8 @@ export async function run(argv, d) {
   const server = o.server ?? env.BITLOOPS_SERVER ?? (cfg.ingest ? new URL(cfg.ingest).origin : "");
   if (!server) throw new Fail("no server address", "pass --server https://<server> or set BITLOOPS_SERVER");
   const at = new URL(server);
+  // the password and the key go to this address: never in clear text (crit-c on #40)
+  if (at.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(at.hostname)) throw new Fail("the server's address must start with https://", "pass --server https://<server>");
 
   /** @param {string} path @param {Record<string, string>} headers @param {string} body */
   const send = (path, headers, body) => f(at.origin + path, { method: "POST", headers, body, redirect: "manual", signal: AbortSignal.timeout(30_000) })

@@ -64,5 +64,8 @@ test("failures say what to do next: wrong password, unknown key, a refused tool,
   writeFileSync(kf, "made-up-key\n");
   assert.equal((await run(["login", "--key-file", kf], d2) as { logged_in: boolean }).logged_in, true);
   await assert.rejects(run(["call", "report"], d2), /call status first/);
+  const none = (async () => { throw new Error("fetched"); }) as typeof fetch;
+  for (const argv of [["login", "--email", "a@b.test"], ["status"], ["call", "report"]])
+    await assert.rejects(run([...argv, "--server", "http://bitloops.test"], { ...d2, fetch: none, env: { BITLOOPS_PASSWORD: "pw" } }), /https/, "refused before any fetch");
   await assert.rejects(run(["call", "report", "--json", "{nope"], d2), (e: Error & { next: string }) => /not JSON/.test(e.message));
 });

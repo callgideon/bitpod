@@ -25,3 +25,5 @@ The server's address is filled in when a release serves these files, and only an
 | `call <tool> --json '{...}'` | Calls a tool with the kept session, or `--session` / `BITLOOPS_SESSION`. |
 
 A login pairs as host `cli`. Per the loops-sys ruling (22029) the server lets such a session skip the chat lock only when a password login made it. Until the server does that, tools other than `status` wait for the chat, which only the hook sends; inside a hooked session, pass its id with `--session`.
+
+Only an https address is accepted (or localhost), since the password and the key go to it. `--json` puts a tool's arguments on the command line, where other programs on the machine can read them: never put a secret (a provider key, a connection string) there.
