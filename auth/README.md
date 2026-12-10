@@ -10,3 +10,18 @@ The key lives in one file, `~/.bitloops/key`, readable by its person only: `conn
 **The first key on a machine:** `node auth/connect.mjs <the server's address>`. It prints a link and a code, waits for your yes in the browser, and saves the key and the hook's address in `~/.bitloops/`. It never prints the key and never overwrites one.
 
 The server's address is filled in when a release serves these files, and only an https address is accepted (`fill.ts`), since the key goes to it as a bearer token.
+
+## The CLI, for an agent with no browser
+
+`node auth/bitloops.mjs <command>` runs the platform with JSON on stdout. On a failure it prints `{"error", "next"}` and exits 1; `next` says what to do now.
+
+| Command | What it does |
+|---|---|
+| `login --email E [--server U]` | `POST /signin/cli` with the password from `BITLOOPS_PASSWORD` or stdin (never the command line). Saves this machine's key (0600, never overwritten) and a `cli` session, the one session kind that skips the chat lock. |
+| `login --key-file F` | Saves a key you already have, after the server says it knows it. No `cli` session: tools wait on the chat lock. |
+| `approve <code>` | `pair_approve` under the login's session: says yes to another machine's code. A key alone cannot approve. |
+| `status` | This machine's state and the `status` tool, on the login's session. |
+| `tools` | The tools this key may call. |
+| `call <tool> --json '{...}'` | Calls a tool on the login's session, or `--session` / `BITLOOPS_SESSION`. |
+
+Only an https address is accepted (or localhost), since the password and the key go to it. `--json` puts a tool's arguments on the command line, where other programs on the machine can read them: never put a secret (a provider key, a connection string) there.
