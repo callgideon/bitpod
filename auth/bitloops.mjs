@@ -8,6 +8,7 @@
 //   bitloops status [--session S]             this machine's state and the status tool
 //   bitloops tools                            the tools this key may call
 //   bitloops call <tool> [--json '{...}'] [--session S]
+//   bitloops secret set --ws W --source NAME   a data source's connection, read from stdin only, to that workspace
 // --session (or BITLOOPS_SESSION) picks a session; else the login's, kept in ~/.bitloops/session.
 // @ts-check
 import { randomBytes } from "node:crypto";
@@ -29,7 +30,7 @@ const LOGIN = "run: bitloops login --email <your email> (password in BITLOOPS_PA
 export async function run(argv, d) {
   const env = d.env ?? {}, f = d.fetch ?? fetch;
   const { values: o, positionals: [cmd, arg] } = parseArgs({ args: argv, allowPositionals: true, strict: true, options: {
-    server: { type: "string" }, email: { type: "string" }, "key-file": { type: "string" }, json: { type: "string" }, session: { type: "string" } } });
+    server: { type: "string" }, email: { type: "string" }, "key-file": { type: "string" }, json: { type: "string" }, session: { type: "string" }, ws: { type: "string" }, source: { type: "string" } } });
   const read = (/** @type {string} */ n) => { try { return readFileSync(join(d.dir, n), "utf8").trim(); } catch { return ""; } };
   const cfg = (() => { try { return JSON.parse(read("config.json")); } catch { return {}; } })();
   const server = o.server ?? env.BITLOOPS_SERVER ?? (cfg.ingest ? new URL(cfg.ingest).origin : "");
@@ -115,7 +116,22 @@ export async function run(argv, d) {
     try { args = JSON.parse(o.json ?? "{}"); } catch { throw new Fail("--json is not JSON", "pass one JSON object, e.g. --json '{\"workspace\":\"ws_1\"}'"); }
     return call(arg, args);
   }
-  throw new Fail(`unknown command ${cmd ?? "(none)"}`, "one of: login, approve, status, tools, call");
+  if (cmd === "secret" && arg === "set") {
+    // a connection: stdin only, never argv or an env var; sent once to /secret under the login's person session, never
+    // printed, and no answer of ours repeats it (loops-sys 23043)
+    if (!o.ws || !o.source) throw new Fail("no --ws or --source", "bitloops secret set --ws <workspace> --source <name>, with the connection on stdin");
+    const session = o.session ?? env.BITLOOPS_SESSION ?? read("session"), key = read("key");
+    if (!key || !session) throw new Fail("no login session on this machine", LOGIN);
+    const connection = d.stdin ? (await d.stdin()).replace(/\r?\n$/, "") : "";
+    if (!connection) throw new Fail("no connection on stdin", "pipe the connection in: bitloops secret set ... < file");
+    if (Buffer.byteLength(connection) > 16 * 1024) throw new Fail("the connection is over 16 KB", "send only the connection itself");
+    const r = await send("/secret", { "content-type": "application/json", authorization: `Bearer ${key}` }, JSON.stringify({ ws: o.ws, name: o.source, connection, session }));
+    const a = await r.json().catch(() => ({}));
+    if (r.ok && (a.ok === true || a.saved === true)) return { saved: true, ws: o.ws, source: o.source };
+    if (r.status === 401) throw new Fail("the server does not know this key or session", LOGIN);
+    throw new Fail(a.error ?? `the server answered ${r.status}`, a.next ?? "read the error: it says what to do");
+  }
+  throw new Fail(`unknown command ${[cmd, arg].filter(Boolean).join(" ") || "(none)"}`, "one of: login, approve, status, tools, call, secret set");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {

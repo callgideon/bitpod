@@ -70,3 +70,31 @@ test("failures say what to do next: wrong password, unknown key, no login sessio
     await assert.rejects(run([...argv, "--server", "http://bitloops.test"], { ...d2, fetch: none, env: { BITLOOPS_PASSWORD: "pw" } }), /https/, "refused before any fetch");
   await assert.rejects(run(["call", "report", "--json", "{nope"], d2), (e: Error & { next: string }) => /not JSON/.test(e.message));
 });
+
+test("secret set sends stdin's connection to /secret once, under the login's session, and never prints it", async () => {
+  const dir = join(mkdtempSync(join(tmpdir(), "cli-")), ".bitloops"), seen: Seen[] = [];
+  const conn = "postgres://made-up:MARKER-x9@db.test/app";
+  const srv = (async (u: string | URL | Request, init?: RequestInit) => {
+    const path = new URL(String(u)).pathname, body = String(init?.body ?? "");
+    seen.push({ path, headers: new Headers(init?.headers), body });
+    if (path !== "/secret") return fake([])(u, init);
+    const b = JSON.parse(body);
+    return b.ws === "ws_bad" ? Response.json({ error: "you are not an admin of this org", next: "ask an admin" }, { status: 403 }) : Response.json({ ok: true });
+  }) as typeof fetch;
+  const d = { dir, fetch: srv, env: { BITLOOPS_SERVER: "https://bitloops.test" }, stdin: async () => "pw\n", hostname: () => "box" };
+  await run(["login", "--email", "a@b.test"], d);
+  const withConn = { ...d, stdin: async () => conn + "\n" };
+  const out = await run(["secret", "set", "--ws", "ws_1", "--source", "app"], withConn);
+  assert.deepEqual(out, { saved: true, ws: "ws_1", source: "app" });
+  const sent = seen.filter((s) => s.body.includes("MARKER-x9"));
+  assert.deepEqual(sent.map((s) => s.path), ["/secret"]);
+  assert.deepEqual(JSON.parse(sent[0]!.body), { ws: "ws_1", name: "app", connection: conn, session: S });
+  assert.equal(sent[0]!.headers.get("authorization"), "Bearer made-up-key");
+  await assert.rejects(run(["secret", "set", "--ws", "ws_bad", "--source", "app"], withConn), (e: Error & { next: string }) => /not an admin/.test(e.message) && !e.message.includes("MARKER") && e.next === "ask an admin");
+  // refused before any request: no stdin, over 16 KB, no --source
+  const before = seen.length;
+  await assert.rejects(run(["secret", "set", "--ws", "ws_1", "--source", "app"], { ...d, stdin: async () => "" }), /no connection on stdin/);
+  await assert.rejects(run(["secret", "set", "--ws", "ws_1", "--source", "app"], { ...d, stdin: async () => "x".repeat(16 * 1024 + 1) }), /over 16 KB/);
+  await assert.rejects(run(["secret", "set", "--ws", "ws_1"], withConn), /--source/);
+  assert.equal(seen.length, before);
+});
