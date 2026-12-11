@@ -37,9 +37,11 @@ Elsewhere, when `status` offers this step (after a pull has finished, it comes o
 4. Explain what it does on their side: after each reply has gone back, a line is written to a spool on their own disk and shipped from there, so a failure of ours never touches a request, and the spool is capped at `traffic.capture.spool_bytes`, so it never fills their disk.
 5. Check with `status` until one full day of lines held equals the sender's own count, then call `step_close`.
 
+A workspace whose model calls are only pulled from its own database (a `data_source` with its first pull done) needs no capture to go on: its first pulled day, built, gives this step's `day`. Call `step_close` once `status` counts one day built for that data source; the capture is offered later, by `status`, as above.
+
 ## Done when
 
-On our gateway, lines held equal requests served on the run of full days in a row `status` asks for, with both captures running. Elsewhere, one full day of lines held equals the sender's own count; the page says "not proven" unless the provider's count is given.
+With a pull: one pulled day built (`status` counts it for its data source). On our gateway, lines held equal requests served on the run of full days in a row `status` asks for, with both captures running. Elsewhere, one full day of lines held equals the sender's own count; the page says "not proven" unless the provider's count is given.
 
 ## Never
 
