@@ -15,7 +15,8 @@ const SECRET = [/\bbl_[A-Za-z0-9]+_[A-Za-z0-9]+_[A-Za-z0-9]+\b/, /\bBearer\s+[A-
 test("no address of ours and no secret in the template's own files", () => {
   for (const f of OWNED) {
     const t = read(f);
-    assert.ok(!/\bhttps?:\/\//.test(t), `${f}: an address; use \${BITLOOPS_SERVER}`);
+    // the template's own public repository is named where the skill says to clone it (skill 0.1.6); no other address
+    assert.ok(!/\bhttps?:\/\//.test(t.replaceAll(/https:\/\/github\.com\/callgideon\/bitpod(?:\.git)?(?![\w./-])/g, "")), `${f}: an address; use \${BITLOOPS_SERVER}`);
     for (const re of SECRET) assert.ok(!re.test(t), `${f}: ${re}`);
   }
 });
