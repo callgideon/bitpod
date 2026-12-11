@@ -4,7 +4,7 @@ was: []
 title: Read what the company's system prompts require
 needs: []
 tools: [status, query_run, prompt_read, record_put, step_close]
-inputs: [prompts]
+inputs: [request]
 outputs: [stated]
 optional: true
 human: []
