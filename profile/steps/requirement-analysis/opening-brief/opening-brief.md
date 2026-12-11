@@ -4,7 +4,7 @@ was: []
 title: Read their data first, and say what you see
 needs: []
 tools: [query_run, prompt_read, draw, record_put, step_close]
-inputs: [day, stated]
+inputs: [stated]
 outputs: [observation]
 optional: false
 human: []
