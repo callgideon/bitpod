@@ -218,6 +218,12 @@ test("the line: prompt_id and tools_id made at capture, missing fields flagged, 
   assert.equal(new Set(got).size, 2);
 });
 
+test("prompt_id matches the shared cases (the daily build's rule); messages that are not a list lose no line", async () => {
+  const cases = JSON.parse(readFileSync(new URL("./prompt-id.vectors.json", import.meta.url), "utf8")) as { name: string; request_body: object; prompt_id: string | null }[];
+  for (const c of cases) assert.equal(requestLine({ request_body: c.request_body }).prompt_id ?? null, c.prompt_id, c.name);
+  for (const messages of ["hi", {}, [null]]) assert.equal(requestLine({ request_body: { messages } }).prompt_id, undefined);
+});
+
 test("rawKey matches the shared vectors (bitloops ingress runs the same file against its rawKey)", async () => {
   const { rawKey } = await import("./raw-key.ts");
   const vectors = JSON.parse(readFileSync(new URL("./raw-key.vectors.json", import.meta.url), "utf8")) as { batch: any; key: string | null }[];
