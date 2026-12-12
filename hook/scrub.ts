@@ -16,14 +16,15 @@
 // alone, a password in prose, -p<value>, a .pgpass line) cannot be found by a
 // pattern list.
 // ponytail: a fixed pattern list; extend it (and SCRUB_VERSION) as new secret shapes are seen.
-export const SCRUB_VERSION = "10";
+export const SCRUB_VERSION = "11";
 
 // The name's prefix is bounded and, where a name may start anywhere, begins only where a name can (AT),
 // so a long run of name characters is never rescanned from each position (the scrub stays linear).
 const NAME = String.raw`[A-Za-z0-9_.-]{0,48}?(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential|auth|authorization)s?`;
 const SECRET_NAME = new RegExp(`^${NAME}$`, "i");
-// A count, not a secret: a number under a name ending in "tokens" (max_tokens=4096, "input_tokens": 532).
-const isCount = (name: string, value: string) => /tokens$/i.test(name) && /^\d+$/.test(value);
+// A count, not a secret: a number under a name ending in "tokens" (max_tokens=4096, "input_tokens": 532), also with the
+// comma that ends it in JSON text ("input_tokens": 532, the router's answers: secret_in_result on gateway_usage, board 25358).
+const isCount = (name: string, value: string) => /tokens$/i.test(name) && /^\d+,?$/.test(value);
 const Q = String.raw`\\*["']`;
 const AT = String.raw`(?<![A-Za-z0-9_.-])`; // a quote, escaped any number of levels
 
