@@ -17,7 +17,7 @@ A rubric for the project: a few criteria, each a yes-or-no question about one re
 
 ## Ask the person
 
-Ask the person the rubric names to confirm each criterion on their page; `status` gives the link. Do not wait for the answer. The next steps go on with the draft, and every figure from it says "draft rubric, not accepted" until the person accepts it.
+By default the rubric's `marker`, a person of ours, confirms each criterion and accepts the rubric on their page; ask the company's person only to mark and to read. Where the company chose to confirm the questions themselves, ask the person named as `customer_marker` to confirm them on the same page; `status` gives the link. Do not wait for the answer. The next steps go on with the draft, and every figure from it says "draft rubric, not accepted" until it is accepted.
 
 ## Do
 
@@ -25,7 +25,7 @@ Ask the person the rubric names to confirm each criterion on their page; `status
 - Read the categories of the newest `labels` version and their shares.
 - Draw a seeded sample with `draw`, of the size the settings give, and read it with `query_run`. The draw goes in the rubric's `read_draws`.
 - Draft one criterion for each red line, and one for each kind of failure whose share is above the setting or that a person named.
-- Each criterion asks whether the reply gave what was requested at that turn, in one respect. Write its `checks`, `pass` and `fail` in the company's words; `applies`: when the question is asked at all; `criterion_kind`: `red_line` or `quality`; `sees`: what the judge is shown beside the reply (`persona`, `history`, `requested`); `rests_on`: the ruling or `stated` line it comes from; up to two passing and two failing replies as `raw:` refs.
+- Each criterion asks whether the reply gave what was requested at that turn, in one respect. Write its `checks`, `pass` and `fail` in the company's words; `applies`: when the question is asked at all; `criterion_kind`: `red_line` or `quality`; `sees`: what the judge is shown beside the reply (`persona`, `history`, `requested`, `grouping`); `rests_on`: the ruling or `stated` line it comes from; passing and failing replies as `raw:` refs, no more than its `examples` field takes.
 - Where the company watches engagement, also propose red lines against replies that hold a user by pressure. Engagement itself is never a criterion.
 - Keep the number of criteria within the settings.
 - Name the rubric's two markers: the person of ours that `status` gives as `marker`, and the person the company named for checking replies as `customer_marker`.
@@ -41,4 +41,5 @@ A rubric version exists for the project.
 - Never write a criterion about reply length, whether the user went on talking, or engagement.
 - Never copy reply text into a criterion; examples are `raw:` refs.
 - Never carry a criterion over from another company or product.
-- Never confirm or accept a criterion; only the person does, on their page.
+- Never confirm or accept a criterion; only a person does, on their page.
+- Never say a criterion is confirmed without saying by whom: "confirmed by our team" or "confirmed by you".

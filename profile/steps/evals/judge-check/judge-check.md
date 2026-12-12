@@ -9,7 +9,7 @@ outputs: [judge_run, judge_check]
 optional: false
 human: [marker, customer_marker]
 spends: true
-settings: [measure.rubric.rewordings_max, measure.flip.items, measure.check.marks_floor, measure.check.marks_rare_floor, measure.check.fails_floor, measure.check.agreement_floor, measure.check.kappa_floor]
+settings: [measure.rubric.rewordings_max, measure.flip.items, measure.check.marks_floor, measure.check.marks_rare_floor, measure.check.fails_floor, measure.check.agreement_floor, measure.check.kappa_floor, measure.check.customer_marks_max, measure.check.customer_marks_rare_max]
 ---
 ## Goal
 
@@ -23,7 +23,8 @@ When a round opens, tell the person it names that replies are waiting on their p
 
 - Run `judge_run` on the newest rubric version and the frozen set: make its dry run first, then start it with the dry run's id. Follow it with `job_status`. If it pauses, `status` says why; go on when it resumes.
 - Run the flip control: `judge_run` again on the items it names, as its own run.
-- For each criterion, call `judge_check`. With too few marks it returns a round and a link, never verdicts; pass the link on.
+- For each criterion, call `judge_check`. With too few marks it returns a round and a link, never verdicts; pass the link on. A round asks the overall question once per reply, then its one criterion, never another.
+- When `judge_check` says the company's person has marked as many replies of a criterion, under its current wording, as the settings allow, ask them no more: report the company's person's check of that criterion as unchecked, "too few marks".
 - When a round closes, call `judge_check` again. It returns the outcome and the replies where the judge and the person disagree. Go through those with the person and sort each into one of four:
   - the criterion is unclear: reword it, which makes a new rubric version and needs fresh marks;
   - the judge is wrong: write that down for that reply when you close the step; nothing on this side changes the judge;
