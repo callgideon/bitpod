@@ -1,6 +1,6 @@
 {
   "name": "@cambria-labs/capture",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Capture each model call as one request line, spool it on your disk and ship it. No dependencies.",
   "license": "Apache-2.0",
   "repository": { "type": "git", "url": "git+https://github.com/callgideon/bitpod.git", "directory": "capture" },
