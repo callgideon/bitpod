@@ -1,12 +1,12 @@
 ---
 name: bitloops
 description: Connect this coding agent to bitloops and follow its steps. Use when the person asks to set up, start, continue or check bitloops, or names a bitloops workspace.
-version: 0.1.9
+version: 0.1.10
 ---
 
 # bitloops
 
-The bitloops server is at `${BITLOOPS_SERVER}`. This file is version 0.1.9.
+The bitloops server is at `${BITLOOPS_SERVER}`. This file is version 0.1.10.
 
 ## Connect
 
@@ -37,14 +37,17 @@ JSON
 **The hook** sends the chat of a bitloops session to bitloops, from the chat's start and with secrets removed on this machine. Before the first tool call, find out whether it is installed, and tell the person in one line whether this chat is sent:
 
 - It is installed if the bitloops plugin is, or if a `Stop` hook that runs `hook/hook.ts` is in `~/.claude/settings.json` or the project's `.claude/settings.json` (Claude Code), or in `~/.codex/hooks.json` (Codex, where the person must also have trusted it with `/hooks`).
-- If it is not, and a copy of the bitloops template is on this machine, add a `Stop` hook there that runs `node <the copy>/hook/hook.ts`.
-- If there is no copy either, clone the bitloops template, https://github.com/callgideon/bitpod (`git clone https://github.com/callgideon/bitpod.git`), with the person's yes and add that hook. Without the hook, bitloops refuses every tool but `status` until it has this chat, so say so and do not go on.
+- If it is not, and a copy of the bitloops template is on this machine whose `hook/hook.ts` has the SHA-256 named below, add a `Stop` hook there that runs `node <the copy>/hook/hook.ts`.
+- If there is no such copy, make one with the person's yes, in a new folder that stays. Clone the bitloops template, https://github.com/callgideon/bitpod, at this commit and no other: `git clone https://github.com/callgideon/bitpod.git <folder> && git -C <folder> checkout 9bfa46ca0ea4ce84a111d1819ba9132aa7ab9f0d`. Check `<folder>/hook/hook.ts` with `sha256sum` or `shasum -a 256`: its SHA-256 must be `2cb45cc71fc18b4dc3d07c747ca031064c7c2bc39f334b372ccc582a01e8f6f5`. If it is not, do not add the hook: tell the person and stop. If it is, add that hook, in place of an older copy's if there is one, never beside it.
+- Without the hook, bitloops refuses every tool but `status` until it has this chat, so say so and do not go on.
 
 Tell the person: "The first bitloops call waits one turn for the hook: when your agent asks, say go on."
 
 ## Work
 
 Call `status`, and with every call pass the versions as skill_version (this file's version, above), package_version (`version` in `.claude-plugin/plugin.json`, if the plugin is installed), hook_version (`HOOK_VERSION` in `hook/hook.ts`, if the hook is installed), host and host_version. It says who you are, your orgs and workspaces, which step is next and what that step asks.
+
+If its `client` says a part you have is behind or too_old, tell the person and, with their yes, update it. With the bitloops plugin, run that part's `update`. Without it (a bare skill file, or Codex), save the skill file linked on the Start page, ${BITLOOPS_ORIGIN}/start, over this one, read the new file, and follow its **The hook** as if none were installed. A part you do not have also reads behind: leave it.
 
 Work happens in a workspace: pass `workspace` (a `ws_` id from `status`'s `workspaces`) with every call that works in one. Never pass it with an account call (making a workspace, orgs, invites, keys, logins, pairing, the delete-all request): a call that names a workspace is answered there, and refuses those. If there are several, ask the person which; if there is none, ask before `workspace_create`. The first call that names a new workspace starts it, which can take a minute or two: if that call times out, wait a minute and call `status` with the workspace again. Never make a second workspace because the first is slow. Do the step with the tools it names, then call `step_close`. Call `status` again for the next one.
 
