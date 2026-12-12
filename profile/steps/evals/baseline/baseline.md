@@ -17,7 +17,7 @@ The baseline: for each criterion, what was found on the frozen set and how far t
 
 ## Ask the person
 
-When `status` offers it, ask the person to accept the rubric on their page. Do not wait for the answer.
+When `status` offers the rubric's accept, it waits on the rubric's `marker` by default, or on its `customer_marker` where the company chose to confirm the questions themselves; tell the person which of the two it waits on, with the link `status` gives. Do not wait for the answer.
 
 ## Do
 
@@ -25,6 +25,7 @@ When `status` offers it, ask the person to accept the rubric on their page. Do n
 - Write the baseline with `step_close`. It quotes the newest rubric version, the set and the checks.
 - Read the findings with `query_run` and give them in the order the result gives, each with the words that come with it. Red lines are given even when nothing failed.
 - Word every figure "of the conversations sampled", never "of all replies".
+- Say who accepted the rubric: "accepted by our team" or "accepted by you". An accept of ours never reads as the company's.
 
 ## Done when
 
