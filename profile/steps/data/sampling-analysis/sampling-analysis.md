@@ -24,7 +24,7 @@ Show the category list in the person's words and ask whether a category is missi
 - If `status` shows no built day yet, stop and say so.
 - Run the workload query with `query_run`: volume, models, tokens, time, errors. Keep its `q:` ref; these are counts.
 - Take one seeded sample with `draw`, of the size the setting gives; it serves both for reading and for labelling. Read part of it with `query_run`.
-- Draft a category list with `record_put`: what requests are about, and how replies fail. Name each category in the words of the `stated` lines where there are any, with one sentence on what belongs in it, and keep an `other`.
+- Draft a category list with `record_put`, under the name `labels`; its content is the list, `categories`, and nothing else: what requests are about, and how replies fail. Name each category in the words of the `stated` lines where there are any, with one sentence on what belongs in it, and keep an `other`.
 - Label the sample with `label_run`. Call it with `dry_run` true first and show the person what it will cost and how long it will take; then make the same call without `dry_run`, which starts it. Follow it with `job_status`. If it pauses, `status` says why; go on when it resumes.
 - If `label_run` refuses the draw as not yet checked for content, wait and try again: that check runs by itself.
 - Give the mix with the ranges `label_run`'s figures carry, and with their words: "unchecked" until the labels are checked against a person's, "list not yet accepted" until the person accepts it.
