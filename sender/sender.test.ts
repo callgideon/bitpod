@@ -2,11 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdtemp, readdir } from "node:fs/promises";
-import { rmSync, readFileSync } from "node:fs";
+import { rmSync, readFileSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
-import { Sender, ship, heartbeat, startShipper, requestLine, type SenderOptions } from "./sender.ts";
+import { MAX_BATCH_BYTES, Sender, ship, heartbeat, startShipper, requestLine, type SenderOptions } from "./sender.ts";
 
 const tmp = () => mkdtemp(join(tmpdir(), "sender-"));
 
@@ -111,7 +112,61 @@ test("a batch open past its time is cut on tick, with that time in its key", asy
   s.capture(req(1));
   now = new Date("2026-12-07T11:00:31Z");
   s.tick();
-  assert.match((await readdir(join(s.o.dir, "cut")))[0]!, /hr=11!110031000-gw1-/);
+  const [f] = await readdir(join(s.o.dir, "cut"));
+  assert.match(f!, /hr=11!110031000-gw1-/);
+  assert.match(f!, /\.part$/, "tick does not wait for the fsync: it runs on the gateway's event loop");
+  await new Promise((r) => setTimeout(r, 100));
+  assert.match((await readdir(join(s.o.dir, "cut")))[0]!, /\.jsonl$/);
+});
+
+test("no batch is over what every ingest takes, whatever batchBytes says", async () => {
+  const s = new Sender(await opts({ batchBytes: 100_000_000, spoolBytes: 1_000_000_000 }));
+  for (let i = 0; i < 12; i++) s.capture({ ...req(i), reply: "x".repeat(1_500_000) });
+  s.cut(true);
+  await new Promise((r) => setTimeout(r, 200));
+  const sizes = (await readdir(join(s.o.dir, "cut"))).map((f) => statSync(join(s.o.dir, "cut", f)).size);
+  assert.equal(s.counts.taken, 12);
+  assert.ok(sizes.length > 1 && Math.max(...sizes) <= MAX_BATCH_BYTES, `batches of ${sizes}`);
+});
+
+test("a short write (a disk filling up) is counted failed and leaves no half line", async () => {
+  const dir = await tmp();
+  // a file-size limit of 1024 bytes makes the kernel write the line that crosses it short, as a full disk does
+  const code = `
+    import { Sender } from ${JSON.stringify(new URL("./sender.ts", import.meta.url).href)};
+    process.on("SIGXFSZ", () => {});
+    const s = new Sender({ dir: ${JSON.stringify(dir)}, writer: "gw1", scope: { org: "o1", ws: "w1" }, batchSeconds: 60, batchBytes: 1e6, spoolBytes: 1e7 });
+    for (const [i, n] of [100, 100, 900, 10].entries()) s.capture({ event_id: "r" + i, reply: "x".repeat(n) });
+    console.log(JSON.stringify(s.counts));`;
+  const out = execFileSync("bash", ["-c", 'ulimit -f 1; exec "$0" --input-type=module -e "$1"', process.execPath, code], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const counts = JSON.parse(out.trim());
+  const text = readFileSync(join(dir, "open-gw1.jsonl"), "utf8");
+  assert.deepEqual(text.trimEnd().split("\n").map((l) => JSON.parse(l).event_id), ["r0", "r1", "r3"]);
+  assert.deepEqual([counts.seen, counts.taken, counts.failed], [4, 3, 1]);
+});
+
+test("two writers on one spool: a file the other shipper removed ends no pass, and the heartbeat still goes", async (t) => {
+  const g = await ingest();
+  t.after(g.stop);
+  const s = new Sender(await opts());
+  for (let i = 0; i < 2; i++) { s.capture(req(i)); s.cut(true); }
+  const other: typeof fetch = async (u, i) => { // the other shipper sends and unlinks the same file first
+    const r = await fetch(u, i);
+    rmSync(join(s.o.dir, "cut", `${new URL(String(u)).searchParams.get("key")!.replaceAll("/", "!")}.jsonl`));
+    return r;
+  };
+  assert.equal((await ship(s, { ingestUrl: g.url, token: "tok", fetch: other })).sent, 2);
+});
+
+test("the heartbeat goes even when the pass throws", async (t) => {
+  const g = await ingest();
+  t.after(g.stop);
+  const s = new Sender(await opts({ batchSeconds: 0.01 }));
+  s.tick = () => { throw new Error("a pass that fails"); };
+  const stop = startShipper(s, { ingestUrl: g.url, token: "tok" });
+  await new Promise((r) => setTimeout(r, 150));
+  stop();
+  assert.ok(s.counts.shipErrors > 0 && g.beats.length > 0);
 });
 
 test("a refused batch stays in the spool, inside the cap; a 5xx is kept", async (t) => {
