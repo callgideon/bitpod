@@ -5,6 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 
 const OWNED = ["profile/skills/bitloops/SKILL.md", "AGENTS.md", "auth/README.md", "profile/profile.md", "profile/agent.md", ".claude-plugin/plugin.json",
@@ -32,7 +33,12 @@ test("the skill file: name and description only in its header; no number; names 
   // and the hash of the script it has the agent run
   const hash = createHash("sha256").update(readFileSync("auth/connect.mjs")).digest("hex");
   assert.ok(t.includes(`must be \`${hash}\``), `the script's hash is now ${hash}`);
-  assert.ok(!/[0-9]/.test([version, hash, "SHA-256", "sha256sum", "shasum -a 256"].reduce((x, y) => x.replaceAll(y, ""), t)), "another number in the skill file");
+  // the hook's copy is pinned: a full commit, and the hash of hook/hook.ts at it (checked where the clone holds that commit; CI's is shallow)
+  const commit = / checkout ([0-9a-f]{40})`/.exec(t)?.[1] ?? "", hookHash = /hook\/hook\.ts` with [^\n]*?must be `([0-9a-f]{64})`/.exec(t)?.[1] ?? "";
+  assert.ok(commit && hookHash, "the clone line names no commit, or no hash for the hook");
+  const at = spawnSync("git", ["show", `${commit}:hook/hook.ts`]);
+  if (at.status === 0) assert.equal(createHash("sha256").update(at.stdout).digest("hex"), hookHash, "the hook's hash is not of the commit named");
+  assert.ok(!/[0-9]/.test([version, hash, commit, hookHash, "SHA-256", "sha256sum", "shasum -a 256"].reduce((x, y) => x.replaceAll(y, ""), t)), "another number in the skill file");
   const tools = new Set([...read("profile/tools/core.md").matchAll(/`([a-z_]+)`/g)].map((m) => m[1]));
   for (const [, w] of t.matchAll(/`([a-z]+_[a-z_]+|status)`/g)) assert.ok(tools.has(w), `${w} is not a core tool`);
 });

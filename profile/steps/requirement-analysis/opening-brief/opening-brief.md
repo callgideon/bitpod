@@ -28,7 +28,7 @@ If you found nothing worth raising, say so. That is an answer.
 
 - Look at the traffic across what the product does for its users, what the model does, what could harm a user, and what it costs. Use the named queries over the workspace's views; read prompts with `prompt_read`; take examples with `draw`.
 - Choose few things: those with the most evidence and the most effect in their own units. Raise no more than the tool allows.
-- Before you raise a finding, try it another reasonable way: another definition, another filter, another unit. If the direction changes, say it is unresolved.
+- Before you raise a finding, try it another reasonable way: another definition, another filter, another unit. Say what each way gave, its direction and size as numbers, beside the first. Use no label for the result; the numbers are the answer.
 - Write each thing with `record_put` as an `observation`, with its refs, its examples and the weakest part of its evidence, before you show it.
 - Write the things you chose not to raise as `observation`s too, with fate `not_raised`.
 - Record each answer on its `observation`. If they say something about their product, a pain or a rule in their own words, it also becomes a `stated` line, as the interview step says.
