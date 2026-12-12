@@ -1,0 +1,13 @@
+[
+ {"name": "one system message", "request_body": {"messages": [{"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}]}, "prompt_id": "b0d336336bae9756708102764ccc977778d8c408df38d7050d69f9e4d22c9a43"},
+ {"name": "every system message, in order, joined with nothing", "request_body": {"messages": [{"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}, {"role": "system", "content": " and kind"}]}, "prompt_id": "c5c0b79755e7bbb192ad1602c514e49726ecb2c56d47bf0c6fdb4d40dd75e827"},
+ {"name": "a developer message is not counted", "request_body": {"messages": [{"role": "developer", "content": "be formal"}, {"role": "system", "content": "be brief"}, {"role": "user", "content": "hi"}]}, "prompt_id": "b0d336336bae9756708102764ccc977778d8c408df38d7050d69f9e4d22c9a43"},
+ {"name": "only a developer message: no id", "request_body": {"messages": [{"role": "developer", "content": "be formal"}, {"role": "user", "content": "hi"}]}, "prompt_id": null},
+ {"name": "no system message: no id", "request_body": {"messages": [{"role": "user", "content": "hi"}]}, "prompt_id": null},
+ {"name": "an empty system message: no id", "request_body": {"messages": [{"role": "system", "content": ""}, {"role": "user", "content": "hi"}]}, "prompt_id": null},
+ {"name": "text blocks, joined with a line break", "request_body": {"messages": [{"role": "system", "content": [{"type": "text", "text": "be brief"}, {"type": "text", "text": "be kind"}]}, {"role": "user", "content": "hi"}]}, "prompt_id": "5c8a29f0fc666596b0ded7eb40b10a5c9f8deb95ec73d07d953db38a91b74efe"},
+ {"name": "the Anthropic system field", "request_body": {"system": "be brief", "messages": [{"role": "user", "content": "hi"}]}, "prompt_id": "b0d336336bae9756708102764ccc977778d8c408df38d7050d69f9e4d22c9a43"},
+ {"name": "the Anthropic system field as blocks", "request_body": {"system": [{"type": "text", "text": "be brief", "cache_control": {"type": "ephemeral"}}, {"type": "text", "text": "be kind"}], "messages": [{"role": "user", "content": "hi"}]}, "prompt_id": "5c8a29f0fc666596b0ded7eb40b10a5c9f8deb95ec73d07d953db38a91b74efe"},
+ {"name": "an empty system field: no id", "request_body": {"system": "", "messages": [{"role": "user", "content": "hi"}]}, "prompt_id": null},
+ {"name": "text outside ASCII", "request_body": {"messages": [{"role": "system", "content": "संक्षिप्त रहो 🙂"}, {"role": "user", "content": "hi"}]}, "prompt_id": "c33fac6ae31b6742f2e4dab379435bffed4556d6777e75f986049440966cba36"}
+]

@@ -41,17 +41,16 @@ function canon(v: unknown): string {
   return JSON.stringify(v) ?? "null";
 }
 
-// The system prompt's text as sent: `system` (Anthropic shape) or the first
-// system or developer message (OpenAI shape). Given as blocks, it is the text
-// of its text blocks joined with "\n", so the same words hash the same however
-// they are wrapped (T section 2: the hash is over the text).
-function systemPrompt(req: Record<string, unknown> | undefined): string | undefined {
-  if (!req) return undefined;
-  const m = (req.messages as { role?: string; content?: unknown }[] | undefined)?.find((x) => x.role === "system" || x.role === "developer");
-  const v = req.system !== undefined ? req.system : m?.content;
-  if (typeof v === "string") return v;
-  if (Array.isArray(v)) return v.map((b) => (typeof b === "string" ? b : typeof b?.text === "string" ? b.text : "")).join("\n");
-  return undefined;
+// The system prompt's text, by the rule the daily build reads it with (loops-sync, 12 Dec), so a request has one id
+// whoever makes it: the `system` field (Anthropic shape), else every message whose role is `system`, in order, joined
+// with nothing. A `developer` message is not counted. Given as blocks, it is the text of the text blocks joined with
+// "\n". prompt-id.vectors.json holds the cases.
+function systemPrompt(req: Record<string, unknown> | undefined): string {
+  const text = (v: unknown): string => typeof v === "string" ? v
+    : Array.isArray(v) ? v.map((b) => (typeof b === "string" ? b : b?.text)).filter((t) => typeof t === "string").join("\n") : "";
+  if (req?.system != null) return text(req.system);
+  const messages = Array.isArray(req?.messages) ? (req.messages as ({ role?: string; content?: unknown } | null)[]) : [];
+  return messages.filter((m) => m?.role === "system").map((m) => text(m!.content)).join("");
 }
 
 // The one builder of a `request` line's capture fields: prompt_id, tools_id
@@ -61,7 +60,7 @@ export function requestLine(line: Record<string, unknown>): Record<string, unkno
   const out = { ...line };
   const req = line.request_body as Record<string, unknown> | undefined; // the request as sent (the pack's name)
   const sys = systemPrompt(req);
-  if (out.prompt_id === undefined && sys !== undefined) out.prompt_id = sha(sys);
+  if (out.prompt_id === undefined && sys) out.prompt_id = sha(sys); // an empty prompt has no id
   if (out.tools_id === undefined && req?.tools !== undefined) out.tools_id = sha(canon(req.tools));
   const absent = (k: string) => out[k] === undefined || out[k] === null || out[k] === "";
   const missing = REQUIRED.filter(absent).map((k) => `missing:${k}`);
