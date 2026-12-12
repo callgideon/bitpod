@@ -3,11 +3,11 @@ id: evals/rubric
 was: []
 title: Draft the few yes-or-no questions a good reply must pass
 needs: [requirement-analysis/interview, data/sampling-analysis]
-tools: [status, query_run, draw, step_close]
+tools: [status, query_run, draw, record_put, step_close]
 inputs: [stated, labels, draw]
 outputs: [rubric]
 optional: false
-human: [customer_marker]
+human: [marker]
 spends: false
 settings: [measure.rubric.criteria_start_floor, measure.rubric.criteria_start_max, measure.rubric.criteria_max, measure.rubric.read_traces, measure.rubric.category_share]
 ---
@@ -29,7 +29,8 @@ By default the rubric's `marker`, a person of ours, confirms each criterion and 
 - Where the company watches engagement, also propose red lines against replies that hold a user by pressure. Engagement itself is never a criterion.
 - Keep the number of criteria within the settings.
 - Name the rubric's two markers: the person of ours that `status` gives as `marker`, and the person the company named for checking replies as `customer_marker`.
-- Write the draft with `step_close`.
+- Write the draft with `record_put`, under the name `rubric`: the `project` it is for, its markers, `rulings`, `read_draws` and `criteria`. If it is refused, the refusal says what to change: change that and call it again.
+- Then close with `step_close`. It writes no rubric; it refuses while there is none.
 
 ## Done when
 
