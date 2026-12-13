@@ -3,7 +3,7 @@ id: evals/judge-check
 was: []
 title: Judge every reply on every criterion, and check the judge against a person
 needs: [evals/rubric, evals/eval-set]
-tools: [status, judge_run, judge_check, job_status, step_close]
+tools: [status, judge_run, judge_check, job_status, record_put, step_close]
 inputs: [rubric, eval_set]
 outputs: [judge_run, judge_check]
 optional: false
@@ -21,20 +21,20 @@ When a round opens, tell the person it names that replies are waiting on their p
 
 ## Do
 
-- Run `judge_run` on the newest rubric version and the frozen set: make its dry run first, then start it with the dry run's id. Follow it with `job_status`. If it pauses, `status` says why; go on when it resumes.
-- Run the flip control: `judge_run` again on the items it names, as its own run.
+- Run `judge_run` on the newest rubric version and the frozen set: make its dry run first, then start it with the dry run's id. Follow it with `job_status`. If it pauses, `status` says why; go on when it resumes. The flip control, which judges some of the replies a second time, runs by itself at the end of this run.
 - For each criterion, call `judge_check`. With too few marks it returns a round and a link, never verdicts; pass the link on. A round asks the overall question once per reply, then its one criterion, never another.
 - When `judge_check` says the company's person has marked as many replies of a criterion, under its current wording, as the settings allow, ask them no more: report the company's person's check of that criterion as unchecked, "too few marks".
 - When a round closes, call `judge_check` again. It returns the outcome and the replies where the judge and the person disagree. Go through those with the person and sort each into one of four:
-  - the criterion is unclear: reword it, which makes a new rubric version and needs fresh marks;
+  - the criterion is unclear: reword it with `record_put`, under the name `rubric`, which makes a new rubric version and needs fresh marks;
   - the judge is wrong: write that down for that reply when you close the step; nothing on this side changes the judge;
   - the person changed their mind: they correct their own mark on their page;
   - the judge cannot see what the person knows: propose dropping the criterion, and list it as not judged.
 - When a criterion has been reworded as often as the setting allows and still does not agree, report it as not judgeable, from the person's marks alone.
+- Close with `step_close` once the run has finished and every criterion has a round open or closed. Do not wait for the marks.
 
 ## Done when
 
-For the newest rubric version: the run has finished, the flip control has run, and every criterion has a round open or closed.
+For the newest rubric version: the run has finished, its flip control with it, and every criterion has a round open or closed.
 
 ## Never
 
