@@ -6,7 +6,8 @@
 //   1. after the reply has gone back, fill the line (requestLine below) and
 //      append it to <spool>/open-<writer>.jsonl; never fail or wait the request;
 //   2. past `spoolBytes` in the spool, do not take the line, count it;
-//   3. every `batchSeconds` or `batchBytes`, cut: rename the open file to
+//   3. every `batchSeconds`, or before a line would take the file past
+//      `batchBytes` (never over MAX_BATCH_BYTES), cut: rename the open file to
 //      <spool>/cut/<raw key, "/" as "!">.jsonl.part, the key fixed at the cut,
 //      fsync it off the request path, then drop ".part"; the shipper sends only
 //      whole ".jsonl" files;
@@ -14,7 +15,7 @@
 //      only after ingest answers 200 or 201; any other answer keeps it in the
 //      spool, inside the cap, and the heartbeat says how many are stuck.
 // Two losses exist and no third: lines beyond the cap, and a lost disk (D-195).
-import { close, closeSync, fsync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { close, closeSync, fstatSync, fsync, fsyncSync, ftruncateSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { readFile, unlink } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -40,17 +41,16 @@ function canon(v: unknown): string {
   return JSON.stringify(v) ?? "null";
 }
 
-// The system prompt's text as sent: `system` (Anthropic shape) or the first
-// system or developer message (OpenAI shape). Given as blocks, it is the text
-// of its text blocks joined with "\n", so the same words hash the same however
-// they are wrapped (T section 2: the hash is over the text).
-function systemPrompt(req: Record<string, unknown> | undefined): string | undefined {
-  if (!req) return undefined;
-  const m = (req.messages as { role?: string; content?: unknown }[] | undefined)?.find((x) => x.role === "system" || x.role === "developer");
-  const v = req.system !== undefined ? req.system : m?.content;
-  if (typeof v === "string") return v;
-  if (Array.isArray(v)) return v.map((b) => (typeof b === "string" ? b : typeof b?.text === "string" ? b.text : "")).join("\n");
-  return undefined;
+// The system prompt's text, by the rule the daily build reads it with (loops-sync, 12 Dec), so a request has one id
+// whoever makes it: the `system` field (Anthropic shape), else every message whose role is `system`, in order, joined
+// with nothing. A `developer` message is not counted. Given as blocks, it is the text of the text blocks joined with
+// "\n". prompt-id.vectors.json holds the cases.
+function systemPrompt(req: Record<string, unknown> | undefined): string {
+  const text = (v: unknown): string => typeof v === "string" ? v
+    : Array.isArray(v) ? v.map((b) => (typeof b === "string" ? b : b?.text)).filter((t) => typeof t === "string").join("\n") : "";
+  if (req?.system != null) return text(req.system);
+  const messages = Array.isArray(req?.messages) ? (req.messages as ({ role?: string; content?: unknown } | null)[]) : [];
+  return messages.filter((m) => m?.role === "system").map((m) => text(m!.content)).join("");
 }
 
 // The one builder of a `request` line's capture fields: prompt_id, tools_id
@@ -60,7 +60,7 @@ export function requestLine(line: Record<string, unknown>): Record<string, unkno
   const out = { ...line };
   const req = line.request_body as Record<string, unknown> | undefined; // the request as sent (the pack's name)
   const sys = systemPrompt(req);
-  if (out.prompt_id === undefined && sys !== undefined) out.prompt_id = sha(sys);
+  if (out.prompt_id === undefined && sys) out.prompt_id = sha(sys); // an empty prompt has no id
   if (out.tools_id === undefined && req?.tools !== undefined) out.tools_id = sha(canon(req.tools));
   const absent = (k: string) => out[k] === undefined || out[k] === null || out[k] === "";
   const missing = REQUIRED.filter(absent).map((k) => `missing:${k}`);
@@ -68,6 +68,10 @@ export function requestLine(line: Record<string, unknown>): Record<string, unkno
   if (missing.length) out.flags = [...new Set([...((out.flags as string[] | undefined) ?? []), ...missing])];
   return out;
 }
+
+// The most raw bytes one batch holds, whatever batchBytes says. Ingest refuses (413) a compressed batch over its own
+// limit, which is never under 8 MiB (bitloops serve/ingest.ts); under that raw, a batch fits even if it does not compress.
+export const MAX_BATCH_BYTES = 8_000_000;
 
 export type SenderOptions = {
   dir: string; // the spool, on the sender's own disk
@@ -86,9 +90,12 @@ export type Counts = { seen: number; taken: number; notTaken: number; failed: nu
 function spoolSize(dir: string): number {
   let n = 0;
   for (const d of [dir, join(dir, "cut")])
-    for (const f of readdirSync(d)) if (f.endsWith(".jsonl") || f.endsWith(".part")) n += statSync(join(d, f)).size;
+    for (const f of readdirSync(d)) // a file may go between the list and the stat: another writer's shipper sent it
+      if (f.endsWith(".jsonl") || f.endsWith(".part")) n += statSync(join(d, f), { throwIfNoEntry: false })?.size ?? 0;
   return n;
 }
+
+const gone = (e: unknown) => (e as NodeJS.ErrnoException).code === "ENOENT";
 
 export class Sender {
   readonly o: SenderOptions;
@@ -113,7 +120,9 @@ export class Sender {
       }
     }
     for (const f of readdirSync(join(o.dir, "cut"))) // a cut whose fsync a kill interrupted: the bytes are there
-      if (f.endsWith(".jsonl.part")) renameSync(join(o.dir, "cut", f), join(o.dir, "cut", f.slice(0, -".part".length)));
+      if (f.endsWith(".jsonl.part"))
+        try { renameSync(join(o.dir, "cut", f), join(o.dir, "cut", f.slice(0, -".part".length))); }
+        catch (e) { if (!gone(e)) throw e; } // a live writer's own cut, which finished first
     this.used = spoolSize(o.dir);
     try { if (statSync(this.openPath).size > 0) this.cut(); } catch {} // lines left by a killed process
   }
@@ -132,13 +141,19 @@ export class Sender {
   capture(line: Record<string, unknown>): void {
     this.counts.seen++;
     try {
-      if (this.openedAt && (this.openBytes >= this.o.batchBytes || this.now().getTime() - this.openedAt >= this.o.batchSeconds * 1000)) this.cut();
       const event_id = line.event_id ?? line.gateway_request_id ??
         sha(`${this.o.writer}\n${process.pid}\n${this.now().toISOString()}\n${++this.seq}\n${JSON.stringify(line)}`);
       const buf = Buffer.from(JSON.stringify(requestLine({ ...line, event_id })) + "\n");
+      const max = Math.min(this.o.batchBytes, MAX_BATCH_BYTES);
+      if (this.openedAt && (this.openBytes + buf.length > max || this.now().getTime() - this.openedAt >= this.o.batchSeconds * 1000)) this.cut();
       if (this.used + buf.length > this.o.spoolBytes) { this.counts.notTaken++; return; }
       if (this.fd < 0) { this.fd = openSync(this.openPath, "a"); this.openedAt = this.now().getTime(); }
-      writeSync(this.fd, buf); // to the OS at once: a killed process keeps the line
+      const n = writeSync(this.fd, buf); // to the OS at once: a killed process keeps the line
+      if (n < buf.length) { // a disk filling up: take the half line back, or the next line is joined to it and both are lost
+        ftruncateSync(this.fd, fstatSync(this.fd).size - n);
+        this.counts.failed++;
+        return;
+      }
       this.openBytes += buf.length;
       this.used += buf.length;
       this.counts.taken++;
@@ -171,9 +186,10 @@ export class Sender {
 
   resync(): void { this.used = spoolSize(this.o.dir); }
 
-  // Cut a batch that has sat open past its time even if no new line arrives.
+  // Cut a batch that has sat open past its time even if no new line arrives. The fsync is not waited for (it would
+  // block the gateway's event loop), so the batch ships on the next pass.
   tick(): void {
-    if (this.openedAt && this.now().getTime() - this.openedAt >= this.o.batchSeconds * 1000) this.cut(true);
+    if (this.openedAt && this.now().getTime() - this.openedAt >= this.o.batchSeconds * 1000) this.cut();
   }
 }
 
@@ -196,7 +212,10 @@ export async function ship(s: Sender, o: ShipperOptions): Promise<ShipResult> {
       });
       status = res.status;
     } catch { /* unreachable or killed: keep the file */ }
-    if (status === 201 || status === 200) { await unlink(join(cutDir, name)); status === 201 ? r.sent++ : r.held++; }
+    if (status === 201 || status === 200) {
+      await unlink(join(cutDir, name)).catch((e) => { if (!gone(e)) throw e; }); // another writer's shipper may have sent it too
+      status === 201 ? r.sent++ : r.held++;
+    }
     else if (status >= 400 && status < 500 && status !== 408 && status !== 429) r.stuck++; // ours to fix; kept and retried
     else r.kept++;
   }
@@ -216,14 +235,18 @@ export async function heartbeat(s: Sender, o: ShipperOptions): Promise<number> {
 }
 
 // The running shipper: one pass and one heartbeat every batch_seconds. An error
-// in a pass is counted and the next pass runs; it never ends the process.
+// in a pass is counted, the heartbeat still goes and the next pass runs; it never ends the process.
 export function startShipper(s: Sender, o: ShipperOptions): () => void {
+  // an unset variable would go out as "Bearer undefined" and every batch would be refused without a word
+  if (typeof o.token !== "string" || !o.token.trim()) throw new Error("startShipper: no token; set the one capture_add gave you");
   let busy = false;
   const t = setInterval(async () => {
     if (busy) return;
     busy = true;
-    try { s.tick(); await ship(s, o); await heartbeat(s, o); }
-    catch { s.counts.shipErrors++; }
+    try {
+      try { s.tick(); await ship(s, o); }
+      finally { await heartbeat(s, o); }
+    } catch { s.counts.shipErrors++; }
     finally { busy = false; }
   }, s.o.batchSeconds * 1000);
   t.unref();

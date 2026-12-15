@@ -6,19 +6,29 @@
 // with the same offset and cut time until it lands, so it lands once.
 // It never fails the turn: every error is printed as one line and exit is 0.
 import { createHmac, randomBytes } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, rmdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { pathToFileURL } from "node:url";
 import { SCRUB_VERSION, scrubText } from "./scrub.ts";
 
 export const PROTOCOL = "2026-12-07"; // the hook's protocol date, sent with every upload
 export const CAN = ["chat_piece", "renew"]; // what this hook can do
-export const HOOK_VERSION = "0.2.0"; // sent with every upload; the chat line keeps it
+export const HOOK_VERSION = "0.2.3"; // sent with every upload; the chat line keeps it
 // A bitloops session id as the router mints it: ses_ and 16 to 40 letters and
 // digits, at least one a digit, so words such as ses_configuration never match.
 const SESSION_ID = /\bses_(?=[A-Za-z]*[0-9])[A-Za-z0-9]{16,40}\b/;
 const SESSION_IDS = new RegExp(SESSION_ID.source, "g");
+// A bitloops call as Claude Code writes it: mcp__bitloops__<tool>, or mcp__plugin_bitloops_bitloops__<tool> from the plugin.
+// A chat counts as a bitloops chat only when one line holds such a call and a session id (every call after the first
+// status passes its session), so an id pasted or read into another chat never sends that chat.
+const BITLOOPS_CALL = /mcp__(?:plugin_bitloops_)?bitloops__/;
+// ponytail: a Codex rollout still counts on the id alone, until its call's shape is pinned from a real rollout (U1)
+const isCodex = (tp: string) => /(?:^|[\\/])rollout-[^\\/]*\.jsonl$/.test(tp);
+function bitloopsChat(text: string, tp: string): boolean {
+  if (isCodex(tp)) return SESSION_ID.test(text);
+  return text.split("\n").some((l) => BITLOOPS_CALL.test(l) && SESSION_ID.test(l));
+}
 const PIECE_BYTES = 4 << 20; // most bytes in one piece; a longer backlog goes as several
 const LOCK_STALE_MS = 120_000;
 const SEND_TIMEOUT_MS = 30_000; // well inside the lock's stale time, so a stale lock never meets a send in flight
@@ -71,6 +81,7 @@ export async function run(input: HookInput, c: Config): Promise<RunResult> {
   const tp = input.transcript_path;
   if (!tp || !input.session_id) return { sent: 0, note: "no transcript path" };
   let key = readFileSync(join(c.dir, "key"), "utf8").trim();
+  if (!key) throw new Error(`${join(c.dir, "key")} is empty; move it away and run auth/connect.mjs again`); // never "Bearer " to ingest
   mkdirSync(join(c.dir, "cursors"), { recursive: true, mode: 0o700 });
   const chatId = hmac(salt(c.dir), `chat:${input.session_id}`).slice(0, 40);
   const curPath = join(c.dir, "cursors", `${chatId}.json`);
@@ -82,8 +93,8 @@ export async function run(input: HookInput, c: Config): Promise<RunResult> {
     const size = statSync(tp).size;
     if (size < cur.offset) return { sent: 0, note: "the transcript is shorter than what was sent; nothing more goes for this chat" };
     if (!cur.marked) {
-      // Only a chat that shows a bitloops session id is sent; the whole chat then goes, from its start.
-      if (!SESSION_ID.test(readBytes(tp, 0, Math.min(size, 64 << 20)).toString("utf8"))) return { sent: 0, note: "not a bitloops chat" };
+      // Only a chat with a bitloops call naming its session is sent; the whole chat then goes, from its start.
+      if (!bitloopsChat(readBytes(tp, 0, Math.min(size, 64 << 20)).toString("utf8"), tp)) return { sent: 0, note: "not a bitloops chat" };
       cur.marked = true;
       writeJson(curPath, cur);
     }
@@ -178,8 +189,9 @@ const LINES: Record<Answer, string> = {
   disabled: "bitloops: the hook is switched off for this account.",
 };
 
-// Entry point for the host's Stop hook: stdin is the host's JSON.
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// Entry point for the host's Stop hook: stdin is the host's JSON. The real path, as connect.mjs: a plugin or a clone
+// behind a link (macOS's /var, a linked home) would otherwise never run, and say nothing.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   let raw = "";
   for await (const ch of process.stdin) raw += ch;
   const dir = process.env.BITLOOPS_DIR ?? join(homedir(), ".bitloops");
@@ -189,7 +201,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!ingestUrl) throw new Error(`no ingest address in ${join(dir, "config.json")}`);
     const r = await run(JSON.parse(raw || "{}") as HookInput, { dir, ingestUrl });
     if (r.answer && LINES[r.answer]) console.error(LINES[r.answer]);
-    if (r.skipped) console.error(`bitloops: ${r.note}`);
+    if (r.skipped || r.note?.startsWith("ingest answered")) console.error(`bitloops: ${r.note}`); // a refused key is said, not kept quiet
   } catch (e) {
     console.error(`bitloops hook: ${(e as Error).message}`);
   }
