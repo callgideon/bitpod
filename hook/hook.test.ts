@@ -278,6 +278,10 @@ test("the bitloops-next profile (S4-L-T15): a `bit` server's call counts; the be
   await writeFile(s.tp, line({ name: "mcp__plugin_bitloops-next_bit__loops_judges_run", input: { session: "ses_4f7Kq9TzW2mB8xNc3RhP" } }));
   assert.equal((await run(s.input, { ...s.c, fetch: f, auth: bit })).sent, 1);
   assert.deepEqual([sent, s.g.st.renewed], [["Bearer bit_made_up_token"], 0]);
+  // the default profile (no auth): another server named bit is not ours, so its chat is never sent (read-m on #53)
+  const other = { ...s.input, session_id: "host-session-other", transcript_path: join(s.dir, "other.jsonl") };
+  await writeFile(other.transcript_path, line({ name: "mcp__bit__some_tool", input: { session: "ses_4f7Kq9TzW2mB8xNc3RhP" } }));
+  assert.deepEqual(await run(other, s.c), { sent: 0, note: "not a bitloops chat" });
   // the stub: no `bit` on the machine reads today's key file; another failure, or no bearer, says to run bit login
   const enoent = Object.assign(new Error("spawn bit ENOENT"), { code: "ENOENT" });
   assert.equal(await bitAuth(s.dir, async () => { throw enoent; })(), "bl_test_k1_secret");

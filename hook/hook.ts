@@ -23,13 +23,15 @@ const SESSION_IDS = new RegExp(SESSION_ID.source, "g");
 // A bitloops call as Claude Code writes it: mcp__bitloops__<tool>, or mcp__plugin_bitloops_bitloops__<tool> from the plugin.
 // A chat counts as a bitloops chat only when one line holds such a call and a session id (every call after the first
 // status passes its session), so an id pasted or read into another chat never sends that chat.
+const BITLOOPS_CALL = /mcp__(?:plugin_bitloops_)?bitloops__/;
 // The bitloops-next profile's server is `bit` (S4-L-T15): mcp__bit__<tool>, or mcp__plugin_bitloops-next_bit__<tool>.
-const BITLOOPS_CALL = /mcp__(?:plugin_bitloops_)?bitloops__|mcp__(?:plugin_bitloops-next_)?bit__/;
+// Matched only in that profile (auth set): a default install's other server named `bit` never sends a chat (read-m on #53).
+const BIT_CALL = /mcp__(?:plugin_bitloops-next_)?bit__/;
 // ponytail: a Codex rollout still counts on the id alone, until its call's shape is pinned from a real rollout (U1)
 const isCodex = (tp: string) => /(?:^|[\\/])rollout-[^\\/]*\.jsonl$/.test(tp);
-function bitloopsChat(text: string, tp: string): boolean {
+function bitloopsChat(text: string, tp: string, bit = false): boolean {
   if (isCodex(tp)) return SESSION_ID.test(text);
-  return text.split("\n").some((l) => BITLOOPS_CALL.test(l) && SESSION_ID.test(l));
+  return text.split("\n").some((l) => (BITLOOPS_CALL.test(l) || (bit && BIT_CALL.test(l))) && SESSION_ID.test(l));
 }
 const PIECE_BYTES = 4 << 20; // most bytes in one piece; a longer backlog goes as several
 const LOCK_STALE_MS = 120_000;
@@ -97,7 +99,7 @@ export async function run(input: HookInput, c: Config): Promise<RunResult> {
     if (size < cur.offset) return { sent: 0, note: "the transcript is shorter than what was sent; nothing more goes for this chat" };
     if (!cur.marked) {
       // Only a chat with a bitloops call naming its session is sent; the whole chat then goes, from its start.
-      if (!bitloopsChat(readBytes(tp, 0, Math.min(size, 64 << 20)).toString("utf8"), tp)) return { sent: 0, note: "not a bitloops chat" };
+      if (!bitloopsChat(readBytes(tp, 0, Math.min(size, 64 << 20)).toString("utf8"), tp, !!c.auth)) return { sent: 0, note: "not a bitloops chat" };
       cur.marked = true;
       writeJson(curPath, cur);
     }
