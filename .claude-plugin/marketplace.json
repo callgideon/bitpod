@@ -1,0 +1,19 @@
+{
+  "name": "bitpod",
+  "owner": {
+    "name": "bitloops"
+  },
+  "description": "bitloops for coding agents: the bitloops plugin, and bitloops-next for the bit platform (not for use yet).",
+  "plugins": [
+    {
+      "name": "bitloops",
+      "source": "./",
+      "description": "bitloops for Claude Code: install this one."
+    },
+    {
+      "name": "bitloops-next",
+      "source": "./next",
+      "description": "bitloops on the bit platform. Not for use yet: it needs the bit CLI, which has not shipped."
+    }
+  ]
+}

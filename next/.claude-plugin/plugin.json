@@ -1,0 +1,25 @@
+{
+  "name": "bitloops-next",
+  "description": "bitloops on the bit platform (S4-L-T15): the skill, the hosted bit MCP server and the hook. Not for use until the bit CLI ships; the bitloops plugin is the one to install now.",
+  "version": "0.0.1",
+  "skills": "./skills/",
+  "mcpServers": {
+    "bit": {
+      "type": "http",
+      "url": "${BIT_MCP_URL}",
+      "headersHelper": "bit auth header"
+    }
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "BITLOOPS_AUTH=bit node \"${CLAUDE_PLUGIN_ROOT}/hook/hook.ts\""
+          }
+        ]
+      }
+    ]
+  }
+}
