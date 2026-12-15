@@ -296,3 +296,10 @@ test("AD-41: a chs_ chat handle marks a bitloops chat as a ses_ one does, and go
   assert.equal((await run(s.input, s.c)).sent, 1);
   assert.deepEqual([...s.g.pieces.values()][0]!.sessions, ["chs_7Hq2Lm9Xc4Vb8Nz1Kd6Pw3Rt5Ys0Ga2E"]);
 });
+
+test("AD-41: a chs_ handle with no digit marks a bitloops chat too (read-l on bitloops 2587)", async (t) => {
+  const s = await setup();
+  t.after(s.g.stop);
+  await writeFile(s.tp, line({ name: "mcp__bitloops__status", result: "session chs_AbCdEfGhIjKlMnOpQrStUvWxYzAbCdEf" }));
+  assert.equal((await run(s.input, s.c)).sent, 1);
+});
