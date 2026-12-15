@@ -23,7 +23,7 @@ Nothing. The first pull starts by itself: the hourly timer takes a data source o
 
 1. Tell the person the first window, which `traffic.pull.first` bounds, newest first, is being copied by the hourly timer; it reads slowly on purpose, and they can close the chat.
 2. Use the wait for the steps that do not need the data yet, such as the interview. Check progress with `status` between them: its line "Pulled: <data source>, <built> of <pulled> days built" counts the days built of the days pulled, per data source. A day whose source was left out of the build (its mapping failed on that day) is not counted as built.
-3. When the first day is built, tell the person the first tiles are on the dashboard and give the link. Say that the counts are a first look until each day is recounted at the store, `traffic.pull.recount_days` later; a day whose lines held then equal the store's own count reads "counted against your store, not against requests served". A day the store holds no row of is built as a day of 0 lines.
+3. When the first day is built, tell the person the first tiles are on the dashboard and give the link. Say that a pulled day is counted against your store, not against requests served, and that its count is a first look until the store is counted again, `traffic.pull.recount_days` later: a day whose lines held still equal the store's own count then reads "closed". A day the store holds no row of is built as a day of 0 lines.
 4. Call `step_close`.
 
 If the pull pauses, `status` and `job_status` say why, and the timer goes on from where it stopped once the cause is gone:
