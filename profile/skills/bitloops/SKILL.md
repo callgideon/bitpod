@@ -1,12 +1,12 @@
 ---
 name: bitloops
 description: Connect this coding agent to bitloops and follow its steps. Use when the person asks to set up, start, continue or check bitloops, or names a bitloops workspace.
-version: 0.1.10
+version: 0.1.11
 ---
 
 # bitloops
 
-The bitloops server is at `${BITLOOPS_SERVER}`. This file is version 0.1.10.
+The bitloops server is at `${BITLOOPS_SERVER}`. This file is version 0.1.11.
 
 ## Connect
 
@@ -18,7 +18,7 @@ Every host signs in with a key in `~/.bitloops/key`. Never ask for the key, prin
 - Check it with `sha256sum` or `shasum -a 256`. Its SHA-256 must be `8375e9428de475b1861905e4a914c93f81a6620319a8a7e46ba0c9fb906538ad`. If it is not, do not run it: remove that folder, tell the person and stop.
 - Run `node <that folder>/connect.mjs ${BITLOOPS_SERVER}` in the background, since it waits. Show the person the link and the code it prints at once: they sign in, type the code and approve. It then saves the key and ends. Remove that folder.
 
-**An agent with an email and password, and no browser:** use the bitloops CLI in a copy of the bitloops template (the hook, below, needs that copy too). Never ask for the password in the chat: ask the person to put it in a file only they can read, and give it on stdin, never on the command line: `node <the copy>/auth/bitloops.mjs login --email <email> --server ${BITLOOPS_ORIGIN}`. It saves the key and a session of its own, which needs no chat: a CLI login's tools do not wait for the hook. Then `bitloops.mjs tools` lists the tools and `bitloops.mjs call <tool> --json '{...}'` calls one; every answer is JSON, and a failure says what to do next.
+**A person's own acts, with no browser on this machine** (marking, flips, confirming or accepting a rubric, categories, answering a probe by hand, confirming a delete-all, approving another machine): a key alone, or a login with an email and password, is never the person. Use the bitloops CLI in a copy of the bitloops template (the hook, below, needs that copy too): run `node <the copy>/auth/bitloops.mjs login --device --server ${BITLOOPS_ORIGIN}` in the background, since it waits. It prints one line with a `link` and a `code`: show both to the person at once, and ask them to open the link on any device where they are signed in to bitloops, type the code and approve it. The code is good once, for a few minutes; if they signed in a while ago, the page asks them to sign in again first. It then saves the person's own session, good for the working day; after that, run it again. Pass `--person` on those acts only: `bitloops.mjs call <tool> --person --json '{...}'`, and `bitloops.mjs approve <code>`. `bitloops.mjs tools` lists the tools; every answer is JSON, and a failure says what to do next. Never ask the person for a password.
 
 **Add the server,** if it is not there, then ask the person to start the host again, then, in the new chat, say: `continue with bitloops`. How to add it:
 

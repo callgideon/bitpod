@@ -17,12 +17,13 @@ The server's address is filled in when a release serves these files, and only an
 
 | Command | What it does |
 |---|---|
-| `login --email E [--server U]` | `POST /signin/cli` with the password from `BITLOOPS_PASSWORD` or stdin (never the command line). Saves this machine's key (0600, never overwritten) and a `cli` session, the one session kind that skips the chat lock. |
+| `login --email E [--server U]` | The agent's own login, never the person: `POST /signin/cli` with the password from `BITLOOPS_PASSWORD` or stdin (never the command line). Saves this machine's key (0600, never overwritten) and a `cli` session, the one session kind that skips the chat lock. |
+| `login --device [--server U]` | The person's own session (L-T7a): `POST /signin/cli/device` prints one line with a link and a code; the person approves the code on `/signin/approve`, signed in within 15 minutes, and the pairing poll (every 2 s) gives the key and a session kept in `person-session` (0600), good for 8 hours. The code is good for 10 minutes, once. |
 | `login --key-file F` | Saves a key you already have, after the server says it knows it. No `cli` session: tools wait on the chat lock. |
-| `approve <code>` | `pair_approve` under the login's session: says yes to another machine's code. A key alone cannot approve. |
+| `approve <code>` | `pair_approve` under the person's session from `login --device`: says yes to another machine's code. A key, or an email-and-password login, cannot approve. |
 | `status` | This machine's state and the `status` tool, on the login's session. |
 | `tools` | The tools this key may call. |
-| `call <tool> --json '{...}'` | Calls a tool on the login's session, or `--session` / `BITLOOPS_SESSION`. |
+| `call <tool> --json '{...}'` | Calls a tool on the login's session, or `--session` / `BITLOOPS_SESSION`; `--person` uses the person's session, for a person's own acts only. |
 | `secret set --ws W --source NAME` | A data source's connection, read from stdin only (16 KB at most), sent to `/mcp/secret` under the login's session. Never printed. |
 
 Only an https address is accepted (or localhost), since the password and the key go to it. `--json` puts a tool's arguments on the command line, where other programs on the machine can read them: never put a secret (a provider key, a connection string) there.
