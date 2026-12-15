@@ -15,10 +15,11 @@ import { SCRUB_VERSION, scrubText } from "./scrub.ts";
 
 export const PROTOCOL = "2026-12-07"; // the hook's protocol date, sent with every upload
 export const CAN = ["chat_piece", "renew"]; // what this hook can do
-export const HOOK_VERSION = "0.2.4"; // sent with every upload; the chat line keeps it
+export const HOOK_VERSION = "0.2.5"; // sent with every upload; the chat line keeps it
 // A bitloops session id as the router mints it: ses_ and 16 to 40 letters and
 // digits, at least one a digit, so words such as ses_configuration never match.
-const SESSION_ID = /\bses_(?=[A-Za-z]*[0-9])[A-Za-z0-9]{16,40}\b/;
+// AD-41: the chat handle is chs_ behind the router's flag; ses_ ones stay valid until L-T20
+const SESSION_ID = /\b(?:ses|chs)_(?=[A-Za-z]*[0-9])[A-Za-z0-9]{16,40}\b/;
 const SESSION_IDS = new RegExp(SESSION_ID.source, "g");
 // A bitloops call as Claude Code writes it: mcp__bitloops__<tool>, or mcp__plugin_bitloops_bitloops__<tool> from the plugin.
 // A chat counts as a bitloops chat only when one line holds such a call and a session id (every call after the first
