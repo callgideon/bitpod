@@ -288,3 +288,11 @@ test("the bitloops-next profile (S4-L-T15): a `bit` server's call counts; the be
   await assert.rejects(bitAuth(s.dir, async () => { throw Object.assign(new Error("exit 1"), { code: 1 }); })(), /run bit login/);
   await assert.rejects(bitAuth(s.dir, async () => "{}")(), /no bearer token; run bit login/);
 });
+
+test("AD-41: a chs_ chat handle marks a bitloops chat as a ses_ one does, and goes in sessions", async (t) => {
+  const s = await setup();
+  t.after(s.g.stop);
+  await writeFile(s.tp, line({ name: "mcp__bitloops__status", result: "session chs_7Hq2Lm9Xc4Vb8Nz1Kd6Pw3Rt5Ys0Ga2E" }));
+  assert.equal((await run(s.input, s.c)).sent, 1);
+  assert.deepEqual([...s.g.pieces.values()][0]!.sessions, ["chs_7Hq2Lm9Xc4Vb8Nz1Kd6Pw3Rt5Ys0Ga2E"]);
+});
