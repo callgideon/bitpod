@@ -6,7 +6,7 @@ import { execFile, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { run, type Config } from "./hook.ts";
+import { bitAuth, run, type Config } from "./hook.ts";
 
 type Piece = { chat_id: string; offset: number; end: number; cut_at: string; sessions: string[]; piece: string; protocol: string };
 
@@ -266,4 +266,25 @@ test("a 202 keeps the cursor: the piece waits under A, then lands once B appears
   assert.deepEqual(ps.map((p) => p.sessions), [[A, B], [A, B]], "the held piece, from offset 0, then the next, both under B");
   assert.equal(ps[0]!.offset, 0);
   assert.ok(gapFree(ps));
+});
+
+test("the bitloops-next profile (S4-L-T15): a `bit` server's call counts; the bearer comes from bit auth header and is never renewed by the hook; no bit yet: the key file", async (t) => {
+  const s = await setup();
+  t.after(s.g.stop);
+  const sent: string[] = [];
+  const f = ((u: string | URL | Request, init?: RequestInit) => { sent.push(new Headers(init?.headers).get("authorization") ?? ""); return fetch(u, init); }) as typeof fetch;
+  s.g.st.renew = true;
+  const bit = bitAuth(s.dir, async (cmd, args) => { assert.deepEqual([cmd, args], ["bit", ["auth", "header"]]); return JSON.stringify({ Authorization: "Bearer bit_made_up_token" }); });
+  await writeFile(s.tp, line({ name: "mcp__plugin_bitloops-next_bit__loops_judges_run", input: { session: "ses_4f7Kq9TzW2mB8xNc3RhP" } }));
+  assert.equal((await run(s.input, { ...s.c, fetch: f, auth: bit })).sent, 1);
+  assert.deepEqual([sent, s.g.st.renewed], [["Bearer bit_made_up_token"], 0]);
+  // the default profile (no auth): another server named bit is not ours, so its chat is never sent (read-m on #53)
+  const other = { ...s.input, session_id: "host-session-other", transcript_path: join(s.dir, "other.jsonl") };
+  await writeFile(other.transcript_path, line({ name: "mcp__bit__some_tool", input: { session: "ses_4f7Kq9TzW2mB8xNc3RhP" } }));
+  assert.deepEqual(await run(other, s.c), { sent: 0, note: "not a bitloops chat" });
+  // the stub: no `bit` on the machine reads today's key file; another failure, or no bearer, says to run bit login
+  const enoent = Object.assign(new Error("spawn bit ENOENT"), { code: "ENOENT" });
+  assert.equal(await bitAuth(s.dir, async () => { throw enoent; })(), "bl_test_k1_secret");
+  await assert.rejects(bitAuth(s.dir, async () => { throw Object.assign(new Error("exit 1"), { code: 1 }); })(), /run bit login/);
+  await assert.rejects(bitAuth(s.dir, async () => "{}")(), /no bearer token; run bit login/);
 });
