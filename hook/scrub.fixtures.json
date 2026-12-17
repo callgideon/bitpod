@@ -17,6 +17,11 @@
    "out": "{\"token\":{\"value\":\"[secret]\"}}"
   },
   {
+   "name": "a random 40-hex leaf under a secret structure goes (its entropy is under 3.5)",
+   "in": "{\"token\":{\"value\":\"7b1e00a4c19e5d1300aa0e7c55e09b1c0e0de31b\"}}",
+   "out": "{\"token\":{\"value\":\"[secret]\"}}"
+  },
+  {
    "name": "an id of ours under a secret structure stays",
    "in": "{\"token\":{\"id\":\"usr_7Hq2Lm9Xc4Vb8Nz1Kd6P\",\"org\":\"org_9Hq2Lm9Xc4Vb8Nz1Kd6Pq\"}}",
    "out": "{\"token\":{\"id\":\"usr_7Hq2Lm9Xc4Vb8Nz1Kd6P\",\"org\":\"org_9Hq2Lm9Xc4Vb8Nz1Kd6Pq\"}}"

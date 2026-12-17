@@ -16,7 +16,7 @@
 // alone, a password in prose, -p<value>, a .pgpass line) cannot be found by a
 // pattern list.
 // ponytail: a fixed pattern list; extend it (and SCRUB_VERSION) as new secret shapes are seen.
-export const SCRUB_VERSION = "12";
+export const SCRUB_VERSION = "13";
 
 // The name's prefix is bounded and, where a name may start anywhere, begins only where a name can (AT),
 // so a long run of name characters is never rescanned from each position (the scrub stays linear).
@@ -88,7 +88,8 @@ function scrubAssigned(t: string): string {
 
 // Inside a structure under a secret's name (loops-sys 34415): a leaf that looks like a secret goes, a run of 20 or more
 // key characters with high entropy, unless it starts with one of our id prefixes. A leaf under a secret's name inside it
-// goes by ASSIGNED, and the known shapes by PATTERNS, as everywhere.
+// goes by ASSIGNED, and the known shapes by PATTERNS, as everywhere. Hex has 16 symbols (at most 4 bits a character),
+// so a hex run's bar is 3.0: 1 in 20 random 40-hex values fell under 3.5, none of 100,000 under 3.0 (loops-review 35155).
 const NESTED = new RegExp(`${AT}${NAME}(?:${Q})?\\s*[:=]\\s*(?=[{[](?:["{\\[\\]}]|\\\\"|\\s|$))`, "gi");
 const RUN = /[A-Za-z0-9+/=_.-]{20,}/g;
 const OUR_ID = /^(?:tok|cap|usr|org|ws|job|rec)_/;
@@ -98,7 +99,7 @@ function highEntropy(x: string): boolean {
   for (const c of x) n.set(c, (n.get(c) ?? 0) + 1);
   let h = 0;
   for (const k of n.values()) h -= (k / x.length) * Math.log2(k / x.length);
-  return h >= 3.5;
+  return h >= (/^[0-9a-f]+$/i.test(x) ? 3.0 : 3.5);
 }
 function scrubNested(t: string): string {
   let out = "", at = 0;
