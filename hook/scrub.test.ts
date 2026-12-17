@@ -194,3 +194,10 @@ test("a bitloops key glued after a letter or _ goes too (loops-kb on scrub 9)", 
 test("a capture token (blc_, data-sync draft 37) goes whole, - and _ included, glued or not", () => {
   for (const pre of ["", "x", "token_", "Authorization: Bearer "]) assert.ok(!scrub(`${pre}blc_live_fedcba9876543210_Cap-_t0kwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww end`).includes("Cap-_t0k"), pre);
 });
+
+test("the shared fixtures (loops-sys 34415), the same file beside bitloops' copy: each case gives its own out", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { cases } = JSON.parse(readFileSync(new URL("./scrub.fixtures.json", import.meta.url), "utf8")) as { cases: { name: string; in: string; out: string }[] };
+  assert.ok(cases.length >= 8);
+  for (const c of cases) assert.equal(scrub(c.in), c.out, c.name);
+});
