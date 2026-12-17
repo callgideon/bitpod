@@ -116,6 +116,10 @@ test("review of scrub 4: a quoted CLI value, {key, val}, a number beside a secre
 
 test("counts are not secrets: max_tokens=4096 and tokens: 1234 pass unchanged", () => {
   for (const t of ["max_tokens=4096", "tokens: 1234", "--max-tokens 512"]) assert.equal(scrub(t), t);
+  // a nested value is no secret itself (bitloops 2651): its strings are scrubbed in their turn
+  const nested = JSON.stringify({ token: { id: "dc271e722ace48bf", kept: "shown once" }, secrets: ["a"] });
+  assert.equal(scrub(nested), nested);
+  assert.equal(scrub('{"token":{"value":"sk-' + 'a'.repeat(40) + '"}}').includes("sk-a"), false, "a key inside it still goes");
   // JSON text, as a tool's answer: the comma after a count is not part of a secret (bitloops board 25358); any other name still goes
   const usage = JSON.stringify({ total: { requests: 2, input_tokens: 532, cached_tokens: 0, output_tokens: 12 } }, null, 2);
   assert.equal(scrub(usage), usage);

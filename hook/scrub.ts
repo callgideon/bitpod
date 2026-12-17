@@ -16,7 +16,7 @@
 // alone, a password in prose, -p<value>, a .pgpass line) cannot be found by a
 // pattern list.
 // ponytail: a fixed pattern list; extend it (and SCRUB_VERSION) as new secret shapes are seen.
-export const SCRUB_VERSION = "11";
+export const SCRUB_VERSION = "12";
 
 // The name's prefix is bounded and, where a name may start anywhere, begins only where a name can (AT),
 // so a long run of name characters is never rescanned from each position (the scrub stays linear).
@@ -55,7 +55,9 @@ const PATTERNS: [RegExp, string][] = [
 const FLAG = new RegExp(`(--${NAME})(\\s+)(?!-)("[^"\\n]*"|'[^'\\n]*'|[^\\s"'\\\\]+)`, "gi");
 // NAME=value, NAME: "value with spaces", {\"password\": \"...\"}, export TOKEN=\"...\", PASSWORD=ab,cd; never a count.
 // The pattern finds only the name and the opening quote; the value is found by one forward scan (scrubAssigned).
-const ASSIGNED = new RegExp(`${AT}(${NAME})((?:${Q})?\\s*[:=]\\s*)(?:(\\\\*)(["'])|((?!\\[[a-z ]+\\])[^\\s"'\\\\}]+))`, "gi");
+// an opening { or [ of a structure (then a quote, a bracket or a space) is a nested value, never a secret itself: its strings
+// are scrubbed in their turn (capture_add's "token":{"id":..}, 14 Dec); PASSWORD=[Xq7 still goes
+const ASSIGNED = new RegExp(`${AT}(${NAME})((?:${Q})?\\s*[:=]\\s*)(?:(\\\\*)(["'])|((?!\\[[a-z ]+\\])(?![{[](?:["{\\[\\]}]|\\\\"|\\s|$))[^\\s"'\\\\}]+))`, "gi");
 
 // A quoted value ends at the first quote of its kind with exactly as many backslashes before it as its
 // opening quote had (an escaped quote inside it has more), or at the line's end (a cut-off line). Any
