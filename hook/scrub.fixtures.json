@@ -1,0 +1,45 @@
+{
+ "about": "scrub cases kept equal in bitloops packages/ingress/src and bitpod hook/ (loops-sys 34415); every value made up",
+ "cases": [
+  {
+   "name": "capture_add text, 14 Dec: a nested token object (no secret in it)",
+   "in": "{\"way\":\"snippet\",\"install\":\"npm install --save-exact x\",\"token\":{\"id\":\"dc271e722ace48bf\",\"kept\":\"your token is in the result, shown once; store it now\"},\"step\":\"data/setup-shadow\"}",
+   "out": "{\"way\":\"snippet\",\"install\":\"npm install --save-exact x\",\"token\":{\"id\":\"dc271e722ace48bf\",\"kept\":\"your token is in the result, shown once; store it now\"},\"step\":\"data/setup-shadow\"}"
+  },
+  {
+   "name": "the same, pretty-printed",
+   "in": "{\n  \"token\": {\n    \"id\": \"dc271e722ace48bf\"\n  }\n}",
+   "out": "{\n  \"token\": {\n    \"id\": \"dc271e722ace48bf\"\n  }\n}"
+  },
+  {
+   "name": "a high-entropy leaf under a secret structure goes",
+   "in": "{\"token\":{\"value\":\"Zq8Lm2Xc4Vb9Nz1Kd6Pw3Rt5Ys0Ga\"}}",
+   "out": "{\"token\":{\"value\":\"[secret]\"}}"
+  },
+  {
+   "name": "an id of ours under a secret structure stays",
+   "in": "{\"token\":{\"id\":\"usr_7Hq2Lm9Xc4Vb8Nz1Kd6P\",\"org\":\"org_9Hq2Lm9Xc4Vb8Nz1Kd6Pq\"}}",
+   "out": "{\"token\":{\"id\":\"usr_7Hq2Lm9Xc4Vb8Nz1Kd6P\",\"org\":\"org_9Hq2Lm9Xc4Vb8Nz1Kd6Pq\"}}"
+  },
+  {
+   "name": "a known key inside goes",
+   "in": "{\"token\":{\"value\":\"sk-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}}",
+   "out": "{\"token\":{\"value\":\"[api key]\"}}"
+  },
+  {
+   "name": "a secret name inside goes",
+   "in": "{\"auth\":{\"password\":\"Zq7\"}}",
+   "out": "{\"auth\":{\"password\":\"[secret]\"}}"
+  },
+  {
+   "name": "a list under a secret name of plain words stays",
+   "in": "{\"secrets\":[\"a\",\"b\"]}",
+   "out": "{\"secrets\":[\"a\",\"b\"]}"
+  },
+  {
+   "name": "PASSWORD=[ that is no structure still goes",
+   "in": "PASSWORD=[Xq7pw2",
+   "out": "PASSWORD=[secret]"
+  }
+ ]
+}

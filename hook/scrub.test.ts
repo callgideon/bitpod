@@ -116,6 +116,10 @@ test("review of scrub 4: a quoted CLI value, {key, val}, a number beside a secre
 
 test("counts are not secrets: max_tokens=4096 and tokens: 1234 pass unchanged", () => {
   for (const t of ["max_tokens=4096", "tokens: 1234", "--max-tokens 512"]) assert.equal(scrub(t), t);
+  // a nested value is no secret itself (bitloops 2651): its strings are scrubbed in their turn
+  const nested = JSON.stringify({ token: { id: "dc271e722ace48bf", kept: "shown once" }, secrets: ["a"] });
+  assert.equal(scrub(nested), nested);
+  assert.equal(scrub('{"token":{"value":"sk-' + 'a'.repeat(40) + '"}}').includes("sk-a"), false, "a key inside it still goes");
   // JSON text, as a tool's answer: the comma after a count is not part of a secret (bitloops board 25358); any other name still goes
   const usage = JSON.stringify({ total: { requests: 2, input_tokens: 532, cached_tokens: 0, output_tokens: 12 } }, null, 2);
   assert.equal(scrub(usage), usage);
@@ -189,4 +193,11 @@ test("a bitloops key glued after a letter or _ goes too (loops-kb on scrub 9)", 
 
 test("a capture token (blc_, data-sync draft 37) goes whole, - and _ included, glued or not", () => {
   for (const pre of ["", "x", "token_", "Authorization: Bearer "]) assert.ok(!scrub(`${pre}blc_live_fedcba9876543210_Cap-_t0kwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww end`).includes("Cap-_t0k"), pre);
+});
+
+test("the shared fixtures (loops-sys 34415), the same file beside bitloops' copy: each case gives its own out", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { cases } = JSON.parse(readFileSync(new URL("./scrub.fixtures.json", import.meta.url), "utf8")) as { cases: { name: string; in: string; out: string }[] };
+  assert.ok(cases.length >= 8);
+  for (const c of cases) assert.equal(scrub(c.in), c.out, c.name);
 });
